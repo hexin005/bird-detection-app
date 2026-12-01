@@ -152,6 +152,38 @@ class ApiTests(unittest.TestCase):
         self.client.__exit__(None, None, None)
         self.tmp.cleanup()
 
+    def test_record_days_counts_detected_events_and_archived_tasks_in_client_timezone(self):
+        from datetime import datetime, timezone
+        start = datetime(2026, 10, 31, 17, 0, tzinfo=timezone.utc).timestamp()
+        store = self.app.state.store
+        with store.tx() as db:
+            db.executemany("INSERT INTO events (kind, ref_id, at, message, user_id) VALUES (?, ?, ?, ?, ?)", [
+                ('detection', 'A-1', start, '检测到鸟', 1),
+                ('detection', 'A-2', start + 3600, '检测到鸟', 1),
+                ('ignored', 'A-1', start + 3600, '已忽略', 1),
+                ('detection', 'A-other', start, '检测到鸟', 2),
+                ('detection', 'A-oct', start - 86400, '检测到鸟', 1),
+            ])
+            db.execute("INSERT INTO videos (id, name, path, duration, fps, at, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                       ('V-1', 'test.mp4', 'test.mp4', 10, 25, start, 1))
+            db.executemany("INSERT INTO tasks (id, status, at, user_id, video_id, result_ready) VALUES (?, ?, ?, ?, ?, ?)", [
+                ('T-1', 'ended', start, 1, 'V-1', 1),
+                ('T-2', 'ended', start + 3600, 1, 'V-1', 1),
+                ('T-pending', 'running', start, 1, 'V-1', 0),
+                ('T-other', 'ended', start, 2, 'V-1', 1),
+            ])
+        response = self.client.get('/api/history/record-days?year=2026&month=11&offset_minutes=480', headers=self.headers)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()['days'], [{'day': '2026-11-01', 'detections': 2, 'archives': 2}])
+        self.assertEqual(self.client.get('/api/history/record-days?year=2026&month=10&offset_minutes=480', headers=self.headers).json()['days'],
+                         [{'day': '2026-10-31', 'detections': 1, 'archives': 0}])
+        self.assertEqual(self.client.get('/api/history/record-days?year=2026&month=11').status_code, 401)
+        filtered = self.client.get('/api/history/detection-day?day=2026-11-01&offset_minutes=480', headers=self.headers)
+        self.assertEqual(filtered.status_code, 200, filtered.text)
+        self.assertEqual([row['ref_id'] for row in filtered.json()['items']], ['A-2', 'A-1'])
+        self.assertFalse(filtered.json()['has_more'])
+        self.assertEqual(self.client.get('/api/history/detection-day?day=2026-11-01').status_code, 401)
+
     def test_auth_media_and_logout(self):
         self.assertEqual(self.client.get('/api/state').status_code, 401)
         self.assertEqual(self.client.post('/api/login', json={'username':'tester','password':'bad'}).status_code, 401)
@@ -200,6 +232,13 @@ class ApiTests(unittest.TestCase):
         cursor = state['events'][0]['id']
         older = self.client.get('/api/history?kind=events&before='+str(cursor), headers=self.headers).json()['items']
         self.assertTrue(all(e['id'] < cursor for e in older))
+        # 时间轴专用:kind=detection 只返回鸟情发现事件,且 before 分页正确
+        det = self.client.get('/api/history?kind=detection', headers=self.headers).json()['items']
+        self.assertTrue(all(e['kind'] == 'detection' for e in det))
+        if det:
+            det_cursor = det[0]['id']
+            det_older = self.client.get('/api/history?kind=detection&before='+str(det_cursor), headers=self.headers).json()['items']
+            self.assertTrue(all(e['kind'] == 'detection' and e['id'] < det_cursor for e in det_older))
 
     def test_api_accepts_automatic_infrared_command(self):
         response = self.client.post('/api/commands', json={

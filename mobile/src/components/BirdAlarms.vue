@@ -76,7 +76,7 @@ onMounted(() => { void load() })
   <AlarmSpeciesPicker />
 
   <!-- 最新一报:大卡 + 内联动作 -->
-  <view v-if="hero" class="qh-card al-hero">
+  <view v-if="hero" class="qh-card al-hero is-new">
     <view class="al-hero__hd">
       <text class="qh-badge qh-badge--new">最新一报</text>
       <text class="al-hero__meta mono">{{ shortTime(hero.at) }} · {{ hero.site }}</text>
@@ -97,7 +97,7 @@ onMounted(() => { void load() })
 
   <!-- 更早待处理:单行紧凑 -->
   <view v-if="rest.length" class="al-sectionlabel">更早待处理 · {{ rest.length }}</view>
-  <view v-for="item in rest" :key="item.id" class="qh-card al-row" style="cursor:pointer" @click="emit('open', item)">
+  <view v-for="item in rest" :key="item.id" class="qh-card al-row" :class="{ 'is-new': item.status === 'new' }" style="cursor:pointer" @click="emit('open', item)">
     <image v-if="item.snapshot" class="al-row__thumb" :src="store.media('captures/' + item.snapshot)" mode="aspectFill"/>
     <view v-else class="al-row__thumb al-row__thumb--empty"><text>♪</text></view>
     <view class="al-row__mid">

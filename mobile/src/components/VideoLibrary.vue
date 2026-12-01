@@ -1,14 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { useOrchard } from '../store'
 import VideoPlayer from './VideoPlayer.vue'
-import RecordsDateFilter from './host/RecordsDateFilter.vue'
-import { useHost } from './host/hostContext'
 type Span = {species:string;start:number;end:number;peak_count:number}
 type Archive = {id:string;name:string;status:string;at:number;duration:number;progress:number;result_ready:boolean;stream_ready?:boolean;message:string;species:{species:string;first_seen:number;peak_count:number}[];intervals?:Span[]}
 const props = defineProps<{ initialTask?:string; initialTime?:number }>()
 const store = useOrchard()
-const host = useHost()
 const mode=ref('video'), species=ref(''), items=ref<Archive[]>([]), groups=ref<{species:string;videos:number}[]>([])
 const detail=ref<Archive|null>(null), seek=ref(0), error=ref(''), more=ref(false), loading=ref(false)
 const original=ref(false)
@@ -24,14 +21,11 @@ async function load(append=false) {
   try {
     const query=new URLSearchParams({ offset:String(append?items.value.length:0), limit:String(PAGE) })
     if (species.value) query.set('species', species.value)
-    if (host.recordDate) query.set('date', host.recordDate)
     const data=await store.request<{items:Archive[];species:typeof groups.value}>('/library?'+query)
     if(current!==version)return
     items.value=append?[...items.value,...data.items]:data.items; groups.value=data.species; more.value=data.items.length===PAGE; error.value=''
   }catch(e){error.value=(e as Error).message}finally{if(current===version)loading.value=false}
 }
-// 挂绳日历换日:重置列表重拉(date 过滤在服务端);回放深链由 host.replayAlarm 清筛选
-watch(() => host.recordDate, () => { void load() })
 async function open(task:string,time=0){try{original.value=false;detail.value=await store.request<Archive>('/library/'+task);seek.value=time}catch(e){error.value=(e as Error).message}}
 function folder(value:string){species.value=value;void load()}
 onMounted(()=>{void load();if(props.initialTask)void open(props.initialTask,props.initialTime||0);timer=setInterval(()=>{
@@ -43,8 +37,6 @@ onMounted(()=>{void load();if(props.initialTask)void open(props.initialTask,prop
 onBeforeUnmount(()=>{if(timer)clearInterval(timer);version++})
 </script>
 <template>
-  <!-- 挂绳日历:点牌垂下选天,只看该日(顶部子标签行上方右侧,不挤占布局) -->
-  <view class="vl-hangrow"><RecordsDateFilter /></view>
   <view class="qh-subtabs">
     <view class="qh-subtab" :class="{ 'is-active': mode === 'video' }" @click="mode = 'video'; folder('')"><text>按视频</text><view class="qh-subtab__bar"/></view>
     <view class="qh-subtab" :class="{ 'is-active': mode === 'species' }" @click="mode = 'species'; folder('')"><text>按鸟类</text><view class="qh-subtab__bar"/></view>
@@ -82,7 +74,7 @@ onBeforeUnmount(()=>{if(timer)clearInterval(timer);version++})
     </view>
 
     <view v-if="!items.length && !loading" style="padding:40px 0;text-align:center">
-      <text class="qh-note">{{ host.recordDate ? '该日暂无视频档案 · 点右上挂绳「清除筛选」查看全部' : '还没有检测档案，从首页导入视频并开始检测即可自动归档' }}</text>
+      <text class="qh-note">还没有检测档案，从首页导入视频并开始检测即可自动归档</text>
     </view>
     <button v-if="more" class="qh-btn qh-btn--secondary qh-btn--sm" style="width:100%" :disabled="loading" @click="load(true)">加载更多 ▾</button>
   </template>
@@ -122,6 +114,4 @@ onBeforeUnmount(()=>{if(timer)clearInterval(timer);version++})
 </template>
 
 <style scoped>
-/* 挂绳日历行:顶部右对齐,不挤占子标签 */
-.vl-hangrow{display:flex;justify-content:flex-end;padding:8px 14px 0}
 </style>

@@ -3,9 +3,12 @@
 // 口径:信号等级=「待处理等级」(counts.pending 全量);0 条=独立"静止"态,不高亮警示。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useHost, clock, shortTime, modeCn } from '../host/hostContext'
+import { alarmDiagText } from '../host/hostContext'
 import { useWorkspace } from '../host/useWorkspace'
 import { useOrchard } from '../../store'
 import VideoPlayer from '../VideoPlayer.vue'
+import OdometerNum from '../host/OdometerNum.vue'
+import FlapText from '../host/FlapText.vue'
 import type { LibraryDetail, Stats } from '../../types'
 
 const host = useHost()
@@ -17,6 +20,16 @@ const wsOpen = ref(false)
 const disconnected = computed(() => host.store.connection !== '实时连接')
 const pendingCount = computed(() => host.s?.counts.pending || 0)
 const level = computed(() => pendingCount.value >= 3 ? 3 : pendingCount.value >= 2 ? 2 : pendingCount.value >= 1 ? 1 : 0) // 0=静止
+const plateChar = computed(() => level.value > 0 ? String(level.value) : '静')
+/* 等级变化 → 信号牌摆动脉冲(重触发 class,不重挂载,翻牌字得以保留 diff 动画) */
+const plateKick = ref(false)
+let kickTimer: ReturnType<typeof setTimeout> | undefined
+watch(level, () => {
+  plateKick.value = false
+  requestAnimationFrame(() => { plateKick.value = true })
+  clearTimeout(kickTimer)
+  kickTimer = setTimeout(() => { plateKick.value = false }, 760)
+})
 const canRepel = computed(() => !host.store.busy && !host.offline && !host.store.active)
 const tags = computed(() => (host.s?.alarms || []).filter(a => a.status === 'new' || a.status === 'processing').slice(0, 3))
 const latest = computed(() => tags.value[0] ?? null)
@@ -42,6 +55,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   clearTimeout(statsTimer)
+  clearTimeout(kickTimer)
   document.removeEventListener('visibilitychange', scheduleStats)
 })
 
@@ -52,6 +66,7 @@ const showSummary = computed(() =>
   !!freshTask.value && freshTask.value === ws.monitor.value?.task_id &&
   !!ws.monitor.value?.result_ready && ws.sameVideo.value)
 const totalBirds = computed(() => summary.value?.species.reduce((n, s) => n + s.peak_count, 0) ?? 0)
+const noAlarmHint = computed(() => summary.value && !summary.value.alarms.length ? alarmDiagText(summary.value.alarm_diag) : '')
 watch(() => ws.monitor.value?.status, st => {
   const task = ws.monitor.value?.task_id
   if ((st === 'ended' || st === 'stopped') && task && task !== freshTask.value) {
@@ -91,11 +106,10 @@ function requestRepel() {
   <view class="sgn-mast">
     <view class="sgn-rail"/>
     <view class="sgn-chain" style="left:96px"/><view class="sgn-chain" style="left:110px"/>
-    <view class="sgn-plate" :class="'lv' + level">
+    <view class="sgn-plate" :class="['lv' + level, { 'is-kick': plateKick }]">
       <text class="sgn-plate-no">鸟情信号 · 待处理等级</text>
-      <text v-if="level > 0" class="sgn-plate-big">{{ level }}</text>
-      <text v-else class="sgn-plate-big sgn-quiet">静</text>
-      <text class="sgn-plate-nm">{{ level === 0 ? '观测平静 · 无待处理' : level === 2 ? '鸟情频繁 · 建议值守' : '鸟群密集 · 建议驱离' }}</text>
+      <text class="sgn-plate-big" :class="{ 'sgn-quiet': level === 0 }"><FlapText :value="plateChar" /></text>
+      <text class="sgn-plate-nm">{{ level === 0 ? '观测平静 · 无待处理' : level === 1 ? '偶发到访 · 保持记录' : level === 2 ? '鸟情频繁 · 建议值守' : '鸟群密集 · 建议驱离' }}</text>
       <text class="sgn-plate-en">SIGNAL {{ level > 0 ? ['','I','II','III'][level] : 'QUIET' }} · {{ pendingCount }} 条待处理</text>
     </view>
     <view class="sgn-levels">
@@ -110,7 +124,7 @@ function requestRepel() {
   <view class="sgn-strip" @click="host.nav('alarms')">
     <view class="strip-hd">
       <text class="strip-t">最新鸟情</text>
-      <text class="strip-n mono" :class="{ zero: !pendingCount }">待处理 {{ pendingCount }}</text>
+      <text class="strip-n mono" :class="{ zero: !pendingCount }">待处理 <OdometerNum :value="pendingCount" /></text>
     </view>
     <view class="strip-bd">
       <template v-if="latest">
@@ -136,8 +150,8 @@ function requestRepel() {
       <text class="cfg-cur mono">{{ modeCn[host.mode] }} · {{ host.duration }} 秒</text>
       <text class="cfg-link" @click.stop="host.nav('control')">去调整 ›</text>
     </view>
-    <button class="emg-btn" :class="{ off: !canRepel }" :disabled="!canRepel" @click="requestRepel">
-      <i class="flag"/>
+    <button class="emg-btn" :class="{ off: !canRepel && !host.store.active, run: !!host.store.active }" :disabled="!canRepel" @click="requestRepel">
+      <i class="flag"><i class="flagdot" :class="{ up: !!host.store.active }"/></i>
       <view class="emg-main">
         <text class="emg-t">升起驱离信号</text>
         <text class="emg-s mono">{{ host.offline ? '设备离线 · 无法升起' : host.store.active ? '信号升空中 · ' + Math.max(0, host.remaining) + 's' : '关联 ' + (tags[0]?.id ?? '手动操作') + ' · 人工确认后执行' }}</text>
@@ -180,6 +194,7 @@ function requestRepel() {
         <text class="sp">{{ s.species }}</text><view class="dots"/><text class="n mono">{{ s.peak_count }}</text>
       </view>
       <text v-if="!summary.species.length" class="sgn-sum-empty">本次未检出鸟类 — 结果已归档，可回看完整视频</text>
+      <text v-if="noAlarmHint" class="sgn-sum-diag">{{ noAlarmHint }}</text>
       <text class="sgn-sum-meta">逐帧明细与回放已归档到「检测记录」 · 检测中产生 {{ summary.alarms.length }} 条告警</text>
       <view class="sgn-sum-btns">
         <button class="sgn-sum-btn ghost" @click="goRecord">查看记录</button>
@@ -190,8 +205,8 @@ function requestRepel() {
 
   <!-- 今日观测带 -->
   <view class="sgn-obs">
-    <view><text class="b mono">{{ stats ? stats.breakdown.new + stats.breakdown.processing + stats.breakdown.handled + stats.breakdown.ignored : 0 }}</text><text class="s">今日告警</text></view>
-    <view><text class="b mono">{{ stats?.exec.completed ?? 0 }}</text><text class="s">执行完成</text></view>
+    <view><text class="b mono"><OdometerNum :value="stats ? stats.breakdown.new + stats.breakdown.processing + stats.breakdown.handled + stats.breakdown.ignored : 0" /></text><text class="s">今日告警</text></view>
+    <view><text class="b mono"><OdometerNum :value="stats?.exec.completed ?? 0" /></text><text class="s">执行完成</text></view>
     <view><text class="b mono">{{ fmtSec(stats?.exec.avg_start_seconds) }}</text><text class="s">平均响应</text></view>
     <view><text class="b mono">{{ stats?.exec.dual_share == null ? '暂无' : Math.round(stats.exec.dual_share * 100) + '%' }}</text><text class="s">双模占比</text></view>
   </view>
@@ -212,8 +227,11 @@ function requestRepel() {
 .sgn-mast { position:relative; height:300px; padding:0 16px; margin-top:12px; }
 .sgn-rail { position:absolute; left:8px; right:8px; top:6px; height:5px; background:#191919; }
 .sgn-chain { position:absolute; top:10px; width:0; height:34px; border-left:2px dashed #191919; }
-.sgn-plate { position:absolute; left:44px; top:44px; width:170px; background:#d3212c; border:3px solid #191919; color:#fff; text-align:center; padding:14px 0 12px; box-shadow:5px 6px 0 rgba(25,25,25,.28); transform-origin:50% -30px; animation:qhSway 5s ease-in-out infinite; display:flex; flex-direction:column; gap:2px; }
+.sgn-plate { position:absolute; left:44px; top:44px; width:170px; background:#d3212c; border:3px solid #191919; color:#fff; text-align:center; padding:14px 0 12px; box-shadow:5px 6px 0 rgba(25,25,25,.28); transform-origin:50% -30px; animation:qhSway 6s ease-in-out infinite; display:flex; flex-direction:column; gap:2px; }
+.sgn-plate.is-kick { animation:qhPlateImpulse 700ms cubic-bezier(.3,.7,.4,1), qhSway 6s ease-in-out infinite; }
 .sgn-plate.lv2 { background:#e07a18; }
+.sgn-plate.lv1 { background:#f5c400; color:#191919; border-color:#191919; }
+.sgn-plate.lv1 .sgn-plate-nm { border-color:rgba(25,25,25,.4); }
 .sgn-plate.lv0 { background:#ecebe2; color:#191919; border-color:#6f6f68; }
 .sgn-plate-no { font-size:10px; letter-spacing:3px; font-weight:900; }
 .sgn-plate-big { font-size:64px; font-weight:900; line-height:1.05; }
@@ -251,7 +269,15 @@ function requestRepel() {
 .cfg-cur { margin-left:auto; font-size:10px; font-weight:700; border:1px solid #191919; padding:2px 8px; color:#191919; }
 .cfg-link { font-size:10px; font-weight:900; color:#d3212c; text-decoration:underline; cursor:pointer; flex-shrink:0; }
 .emg-btn { display:flex; align-items:center; width:100%; background:#191919; border:0; cursor:pointer; padding:0; }
-.emg-btn .flag { width:14px; align-self:stretch; background:repeating-linear-gradient(-45deg,#f5c400 0 9px,#191919 9px 18px); border-right:2px solid #f5c400; }
+.emg-btn .flag { width:14px; align-self:stretch; background:repeating-linear-gradient(-45deg,#f5c400 0 9px,#191919 9px 18px); border-right:2px solid #f5c400; position:relative; }
+/* 旗点沿按钮左斜纹桅杆升降:执行中升起,完成降下(状态绑定,不永动) */
+.emg-btn .flagdot { position:absolute; left:4px; bottom:8px; width:6px; height:6px; background:#f5c400; border:1px solid #191919; transition:bottom 400ms ease-in; }
+.emg-btn .flagdot.up { bottom:calc(100% - 14px); transition:bottom 500ms cubic-bezier(.3,.7,.2,1); }
+/* 执行中保持黑底饱和警示(不被 off/disabled 读反为禁用;压过框架 uni-button[disabled] 默认底) */
+.emg-btn.run, .emg-btn.run[disabled] { opacity:1; cursor:default; background:#191919; }
+.emg-btn.run .flag { background:repeating-linear-gradient(-45deg,#f5c400 0 9px,#191919 9px 18px); }
+.emg-btn.run .emg-t { color:#f5c400; }
+.emg-btn.run .emg-s { color:#c9c9c0; }
 .emg-main { flex:1; text-align:center; padding:11px 0 10px; min-width:0; }
 .emg-t { display:block; color:#f5c400; font-size:14px; font-weight:900; letter-spacing:4px; }
 .emg-s { display:block; text-align:center; font-size:9px; color:#9a9a92; letter-spacing:1px; margin-top:2px; }
@@ -272,7 +298,7 @@ function requestRepel() {
 .sgn-ws-prog .bar view { height:100%; background:#191919; }
 .sgn-ws-err { font-size:10px; color:#d3212c; font-weight:700; }
 /* 本次检测汇总卡 */
-.sgn-sum { margin-top:12px; border:2px solid #191919; background:var(--surface-card); box-shadow:3px 4px 0 var(--shadow-ink); }
+.sgn-sum { margin-top:12px; border:2px solid #191919; background:var(--surface-card); box-shadow:3px 4px 0 var(--shadow-ink); animation:qhThunk 160ms steps(2, end) both; }
 .sgn-sum-hd { display:flex; align-items:center; justify-content:space-between; padding:9px 12px; border-bottom:2px solid #191919; }
 .sgn-sum-t { font-size:12px; font-weight:900; letter-spacing:2px; }
 .sgn-sum-badge { font-size:10px; font-weight:900; background:#f5c400; border:2px solid #191919; padding:2px 8px; color:#191919; }
@@ -282,6 +308,7 @@ function requestRepel() {
 .sgn-sum-row .dots { flex:1; border-bottom:2px dotted #6f6f68; transform:translateY(-3px); }
 .sgn-sum-row .n { font-size:15px; font-weight:700; }
 .sgn-sum-empty { display:block; padding:8px 12px; font-size:10.5px; color:var(--ink-400); }
+.sgn-sum-diag { display:block; margin:8px 12px 0; padding:7px 9px; border:1.5px dashed #191919; background:var(--surface-sunken); font-size:10px; color:var(--ink-700); line-height:1.5; }
 .sgn-sum-meta { display:block; padding:7px 12px 0; font-size:9px; color:var(--ink-400); }
 .sgn-sum-btns { display:flex; gap:8px; padding:10px 12px 12px; }
 .sgn-sum-btn { flex:1; min-height:36px; border:2px solid #191919; background:#191919; color:#f5c400; font-size:12px; font-weight:900; letter-spacing:1px; cursor:pointer; }

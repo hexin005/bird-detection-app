@@ -100,8 +100,28 @@ uni-image {
 
 /* ==========================================================================
    uni-app 原生 Toast 方形化(notify() → uni.showToast,H5 下默认灰底圆角)
+   位置统一停 dock 上方 12px 安全区,禁止中部浮放挡操作
    ========================================================================== */
 
+uni-toast {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: auto;
+  bottom: calc(var(--tabbar-height) + 12px);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 9999;
+}
+uni-toast > div,
+uni-toast .uni-toast,
+uni-toast .uni-sample-toast {
+  position: static !important;
+  top: auto !important;
+  left: auto !important;
+  margin: 0 !important;
+}
 uni-toast > div,
 uni-toast .uni-toast,
 uni-toast .uni-sample-toast {
@@ -203,13 +223,6 @@ uni-page-body {
   background: var(--surface-card);
   border-bottom: 2px solid var(--ink-900);
   padding: 0 12px;
-  padding-top: env(safe-area-inset-top);
-}
-.statusbar .time {
-  font-family: var(--font-num);
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--ink-900);
 }
 .statusbar .icons {
   display: flex;

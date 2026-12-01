@@ -8,6 +8,7 @@ import { useOrchard } from '../store'
 import VideoPlayer from './VideoPlayer.vue'
 import { useWorkspace } from './host/useWorkspace'
 import { useHost } from './host/hostContext'
+import { alarmDiagText } from './host/hostContext'
 import type { LibraryDetail } from '../types'
 
 const store = useOrchard()
@@ -30,6 +31,8 @@ watch(() => ws.monitor.value?.status, st => {
   }
 })
 const totalBirds = computed(() => summary.value?.species.reduce((n, s) => n + s.peak_count, 0) ?? 0)
+/** 检测完成但无告警时的友好原因提示 */
+const noAlarmHint = computed(() => summary.value && !summary.value.alarms.length ? alarmDiagText(summary.value.alarm_diag) : '')
 
 /** 汇总卡 → 记录页深链(复用 DetectionRecords 的自动展开) */
 function goRecord() {
@@ -45,7 +48,6 @@ function demoStart() { ws.selected.value = null; void ws.start() }
   <VideoPlayer v-if="ws.path.value" :path="ws.path.value" :autoplay="ws.running.value" />
   <view v-else class="qh-video">
     <text class="qh-video__tag qh-video__tag--tl">录像演示 · YOLOv8</text>
-    <view class="qh-scanline"/>
     <view class="qh-detect-box" style="left:50%;top:32%;width:34%;height:46%;opacity:.25"/>
     <text class="qh-video__tag qh-video__tag--bl">{{ ws.running.value ? '正在准备检测视频…' : '导入视频，开始一次鸟类巡护' }}</text>
   </view>
@@ -97,13 +99,13 @@ function demoStart() { ws.selected.value = null; void ws.start() }
     {{ ws.running.value ? '停止分析' : '开始检测' }}
   </button>
 
-  <!-- 检测进度 -->
+  <!-- 检测进度(执行中:barber-pole 斜纹行军,结束即停) -->
   <view v-if="ws.running.value" class="qh-upload">
     <view class="qh-upload__top">
       <text class="qh-upload__label">{{ ws.monitor.value?.message || '正在分析录像' }}</text>
       <text class="qh-upload__pct">{{ Math.floor(ws.monitor.value?.progress || 0) }}%</text>
     </view>
-    <view class="qh-progress"><view class="qh-progress__bar" :style="{ width: (ws.monitor.value?.progress || 0) + '%' }"/></view>
+    <view class="qh-progress is-running"><view class="qh-progress__bar" :style="{ width: (ws.monitor.value?.progress || 0) + '%' }"/></view>
   </view>
 
   <!-- 本次检测汇总卡(一检一记入口) -->
@@ -120,6 +122,7 @@ function demoStart() { ws.selected.value = null; void ws.start() }
         </view>
         <text v-if="!summary.species.length" class="qh-note" style="padding:3px 0">本次未检出鸟类 — 结果已归档，可回看完整视频</text>
       </view>
+      <text v-if="noAlarmHint" class="qh-sumcard__diag">{{ noAlarmHint }}</text>
       <text class="qh-sumcard__meta">逐帧明细与回放已归档到「检测记录」 · 检测中产生 {{ summary.alarms.length }} 条告警</text>
       <view class="qh-btnrow">
         <button class="qh-btn qh-btn--secondary qh-btn--half" @click="goRecord">查看记录</button>
@@ -156,4 +159,5 @@ function demoStart() { ws.selected.value = null; void ws.start() }
 .qh-sumcard__row .dots{flex:1;border-bottom:2px dotted var(--ink-200);transform:translateY(-3px)}
 .qh-sumcard__row .n{font-size:var(--text-lg);font-family:var(--font-num);font-weight:700}
 .qh-sumcard__meta{display:block;font-size:var(--text-2xs);color:var(--ink-400);margin-top:8px;line-height:var(--leading-normal)}
+.qh-sumcard__diag{display:block;font-size:var(--text-xs);color:var(--ink-700);margin-top:8px;padding:7px 9px;border:1.5px dashed var(--ink-900);background:var(--surface-sunken);line-height:var(--leading-snug)}
 </style>

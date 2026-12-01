@@ -1,7 +1,7 @@
 import tempfile
 import time
 import unittest
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from fastapi.testclient import TestClient
 from backend.config import Settings
@@ -37,6 +37,27 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(spans[0],{'species':'八哥','start':1,'end':1.5,'peak_count':2})
         self.assertEqual(self.lib.list('不存在'),[])
 
+    def test_alarm_diag_explains_missing_alarm(self):
+        # 无样本 → no_bird
+        self.assertEqual(self.lib.detail('task-1')['alarm_diag']['reason'], 'no_bird')
+        # 置信度低于阈值 → low_conf
+        self.lib.samples('task-1', [{'species': '八哥', 'confidence': .2}], 1, 30)
+        d = self.lib.detail('task-1')['alarm_diag']
+        self.assertEqual(d['reason'], 'low_conf')
+        self.assertLess(d['max_confidence'], d['threshold'])
+        # 高置信但只出现 1 帧(< consecutive=2) → short_streak
+        self.store.task('task-2', 'running'); self.lib.attach('task-2', self.lib.video('video-1'))
+        self.lib.samples('task-2', [{'species': '八哥', 'confidence': .9}], 1, 30)
+        d2 = self.lib.detail('task-2')['alarm_diag']
+        self.assertEqual(d2['reason'], 'short_streak')
+        self.assertEqual(d2['longest_streak'], 1)
+        # 连续 2 帧达标但无告警行 → merged(合并/冷却吸收)
+        self.lib.samples('task-2', [{'species': '八哥', 'confidence': .9}], 1.5, 45)
+        self.assertEqual(self.lib.detail('task-2')['alarm_diag']['reason'], 'merged')
+        # 有告警 → 不提示(None)
+        self.store.alarm('task-2', '八哥', 1, .9, 'c.jpg', 1.5, 45, 20, user_id=None)
+        self.assertIsNone(self.lib.detail('task-2')['alarm_diag'])
+
     def test_no_bird_task_is_retained_and_pending_groups_use_all_records(self):
         self.lib.progress('task-1',100,True);self.store.task('task-1','ended')
         self.assertEqual(self.lib.list()[0]['species'],[])
@@ -62,6 +83,13 @@ class LibraryTests(unittest.TestCase):
         page=[r['id'] for r in self.lib.list(limit=1)]+[r['id'] for r in self.lib.list(offset=1,limit=1)]
         self.assertEqual(sorted(page),['task-1','task-old'])
         self.assertEqual(len(self.lib.list(date='not-a-date',limit=1)),1)
+
+    def test_list_date_respects_client_timezone(self):
+        at = datetime(2026, 10, 31, 17, tzinfo=timezone.utc).timestamp()
+        with self.store.tx() as db:
+            db.execute("UPDATE tasks SET at=? WHERE id='task-1'", (at,))
+        self.assertEqual([row['id'] for row in self.lib.list(date='2026-11-01', offset_minutes=480)], ['task-1'])
+        self.assertEqual(self.lib.list(date='2026-10-31', offset_minutes=480), [])
 
     def test_alarm_merge_uses_video_time_when_processing_faster_than_playback(self):
         first,_=self.store.alarm('task-1','八哥',1,.9,'a.jpg',1,30,20,now=100,video_clock=True)

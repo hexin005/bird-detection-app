@@ -24,7 +24,7 @@ const tabs = [
         <svg width="16" height="13" viewBox="0 0 16 13" fill="none"><path d="M2 11V6L6 2h6l2 3v6h-3V8H5v3z" fill="currentColor"/><rect x="6" y="4" width="2" height="2" style="fill:var(--surface-card)"/></svg>
         <text class="qh-menubar__ttl">像素果园</text>
         <text class="qh-menubar__item">PIXEL ORCHARD</text>
-        <view class="qh-menubar__right"><text class="time">9:41</text></view>
+        <view class="qh-menubar__right"></view>
       </view>
     </view>
     <view class="page__content"><PixelMonitor /></view>
@@ -36,7 +36,7 @@ const tabs = [
       <view class="qh-menubar">
         <text class="qh-menubar__ttl">告警</text>
         <text class="qh-menubar__item">! 出现的野生鸟类</text>
-        <view class="qh-menubar__right"><text class="time">9:41</text></view>
+        <view class="qh-menubar__right"></view>
       </view>
     </view>
     <view class="page__content"><PixelAlarmPage /></view>
@@ -47,7 +47,7 @@ const tabs = [
       <view class="qh-menubar">
         <text class="qh-menubar__ttl">放行</text>
         <text class="qh-menubar__item">驱离道具</text>
-        <view class="qh-menubar__right"><text class="time">9:41</text></view>
+        <view class="qh-menubar__right"></view>
       </view>
     </view>
     <view class="page__content"><PixelControlPage /></view>
@@ -58,7 +58,7 @@ const tabs = [
       <view class="qh-menubar">
         <text class="qh-menubar__ttl">图鉴</text>
         <text class="qh-menubar__item">观测档案</text>
-        <view class="qh-menubar__right"><text class="time">9:41</text></view>
+        <view class="qh-menubar__right"></view>
       </view>
     </view>
     <view class="page__content"><PixelRecordsPage /></view>

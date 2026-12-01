@@ -78,6 +78,8 @@ onBeforeUnmount(() => {
       <text v-if="meta.duration">· {{ meta.duration.toFixed(1) }}s</text>
     </view>
     <view ref="host" style="position:absolute;top:0;left:0;width:100%;height:100%"/>
+    <!-- 扫描线仅绑定「检测中」(autoplay),无视频/空闲不永动 -->
+    <view v-if="autoplay" class="qh-scanline"/>
     <text v-if="message" class="qh-video__tag" style="top:12px;left:50%;transform:translateX(-50%)" @click="load">{{ message }}</text>
     <!-- 左下角：当前播放进度 -->
     <view class="qh-video__tag qh-video__tag--bl">

@@ -2,6 +2,7 @@
 // B 主题监控页:自 index.vue 平移,业务状态/动作来自 HostContext(零行为变化)
 import { useHost, badgeText, monClass, shortTime } from '../hostContext'
 import VideoWorkspace from '../../VideoWorkspace.vue'
+import OdometerNum from '../OdometerNum.vue'
 
 const host = useHost()
 </script>
@@ -31,12 +32,12 @@ const host = useHost()
   <VideoWorkspace />
 
   <view class="qh-stats">
-    <view class="qh-stat"><text class="qh-stat__num qh-stat__num--warn">{{ host.s?.counts.pending || 0 }}</text><text class="qh-stat__label">待处理告警</text></view>
-    <view class="qh-stat"><text class="qh-stat__num">{{ host.s?.counts.total || 0 }}</text><text class="qh-stat__label">检测事件</text></view>
-    <view class="qh-stat"><text class="qh-stat__num">{{ host.s?.counts.completed || 0 }}</text><text class="qh-stat__label">模拟执行完成</text></view>
+    <view class="qh-stat"><text class="qh-stat__num qh-stat__num--warn"><OdometerNum :value="host.s?.counts.pending || 0" /></text><text class="qh-stat__label">待处理告警</text></view>
+    <view class="qh-stat"><text class="qh-stat__num"><OdometerNum :value="host.s?.counts.total || 0" /></text><text class="qh-stat__label">检测事件</text></view>
+    <view class="qh-stat"><text class="qh-stat__num"><OdometerNum :value="host.s?.counts.completed || 0" /></text><text class="qh-stat__label">模拟执行完成</text></view>
   </view>
 
-  <view v-if="host.pending.length" class="qh-card qh-alarmcard" style="cursor:pointer" @click="host.openAlarm(host.pending[0])">
+  <view v-if="host.pending.length" class="qh-card qh-alarmcard is-new" style="cursor:pointer" @click="host.openAlarm(host.pending[0])">
     <view class="qh-alarmcard__top">
       <image class="qh-thumb" :src="host.store.media('captures/' + host.pending[0].snapshot)" mode="aspectFill"/>
       <view class="qh-alarmcard__mid">
@@ -50,9 +51,10 @@ const host = useHost()
     </view>
   </view>
 
-  <view class="qh-devicebar">
+  <view class="qh-devicebar" :class="{ 'is-active': !!host.store.active }">
     <view class="qh-devicebar__icon"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M2.5 7v4h3l4 3.5v-11L5.5 7h-3z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M12 6.5a3.5 3.5 0 010 5M14 4.5a6.3 6.3 0 010 9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></view>
     <view class="qh-devicebar__info"><text class="qh-devicebar__name">声学驱鸟器 01</text><text class="qh-devicebar__desc">模拟设备 · 人工确认后执行</text></view>
     <view class="qh-pill"><view class="qh-pill__dot"/><text class="qh-pill__text">{{ host.offline ? '离线' : '在线' }}</text></view>
+    <view v-if="host.store.active" class="qh-execbar"/>
   </view>
 </template>

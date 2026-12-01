@@ -4,6 +4,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useHost, names, shortTime } from '../host/hostContext'
 import AlarmSpeciesPicker from '../host/AlarmSpeciesPicker.vue'
+import OdometerNum from '../host/OdometerNum.vue'
 import { useOrchard } from '../../store'
 import type { Alarm } from '../../types'
 
@@ -52,12 +53,23 @@ onBeforeUnmount(() => { ++sequence })
 function activeOf(a: Alarm): string {
   return host.store.active && host.store.active.alarm_id === a.id ? '信号升空 · 剩余 ' + Math.max(0, host.remaining) + 's' : '双模联挂执行中'
 }
+
+/* 点击挂牌 = 轻推一下:单次阻尼 nudge,480ms 后回静(不永动) */
+const nudgedId = ref('')
+let nudgeTimer: ReturnType<typeof setTimeout> | undefined
+function nudge(id: string) {
+  nudgedId.value = ''
+  requestAnimationFrame(() => { nudgedId.value = id })
+  clearTimeout(nudgeTimer)
+  nudgeTimer = setTimeout(() => { nudgedId.value = '' }, 520)
+}
+onBeforeUnmount(() => clearTimeout(nudgeTimer))
 </script>
 
 <template>
   <view class="alw-head">
     <view><text class="eyebrow">SIGNAL WALL</text><text class="title">挂牌告警墙</text></view>
-    <text class="tag" :class="{ hot: pendingCount > 0 }">待处理 {{ pendingCount }}</text>
+    <text class="tag" :class="{ hot: pendingCount > 0 }">待处理 <OdometerNum :value="pendingCount" /></text>
   </view>
 
   <!-- 图鉴跳转来的筛选提示 -->
@@ -73,9 +85,9 @@ function activeOf(a: Alarm): string {
   <!-- 挂杆 + 挂牌墙 -->
   <view class="alw-rail"/>
   <view class="alw-wall">
-    <view v-for="(a, i) in pending" :key="a.id" class="hang">
+    <view v-for="(a, i) in pending" :key="a.id" class="hang" :class="{ 'is-nudged': nudgedId === a.id }">
       <view class="string"/>
-      <view class="tag" :class="{ alt: i % 2 === 1 }" @click="host.openAlarm(a)">
+      <view class="tag" :class="{ alt: i % 2 === 1 }" @click="nudge(a.id); host.openAlarm(a)">
         <view class="r1">
           <text class="sp">{{ a.species }}</text>
           <text class="x mono">×{{ a.count }}</text>
@@ -89,9 +101,9 @@ function activeOf(a: Alarm): string {
         </view>
       </view>
     </view>
-    <view v-for="a in processing" :key="'p-' + a.id" class="hang">
+    <view v-for="a in processing" :key="'p-' + a.id" class="hang" :class="{ 'is-nudged': nudgedId === a.id }">
       <view class="string"/>
-      <view class="tag" :class="{ alt: pending.length % 2 === 0 }" @click="host.openAlarm(a)">
+      <view class="tag" :class="{ alt: pending.length % 2 === 0 }" @click="nudge(a.id); host.openAlarm(a)">
         <view class="r1">
           <text class="sp">{{ a.species }}</text>
           <text class="x mono">×{{ a.count }}</text>
@@ -128,6 +140,9 @@ function activeOf(a: Alarm): string {
 .eyebrow{font-size:8.5px;letter-spacing:2px;color:var(--ink-400);font-weight:700}
 .title{font-size:19px;font-weight:900;letter-spacing:3px;color:var(--ink-900)}
 .alw-head .tag{border:2px solid var(--ink-900);background:var(--surface-card);color:var(--ink-900);font-size:9px;font-weight:900;letter-spacing:1px;padding:4px 9px;box-shadow:2px 2px 0 var(--shadow-ink)}
+/* 头部计数牌复用 .tag 类名:排除挂牌墙的打孔/倾斜/悬挂修饰 */
+.alw-head .tag{transform:none;position:static;cursor:default}
+.alw-head .tag::before{display:none}
 .alw-head .tag.hot{background:#d3212c;border-color:#d3212c;color:#fff}
 /* 筛选提示 */
 .alw-filter{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 16px 8px;padding:8px 10px;border:2px solid var(--ink-900);background:var(--surface-card);box-shadow:3px 3px 0 var(--shadow-ink)}
@@ -139,7 +154,8 @@ function activeOf(a: Alarm): string {
 /* 挂杆 + 挂牌 */
 .alw-rail{margin:8px 14px 0;height:6px;background:var(--ink-900)}
 .alw-wall{padding:0 18px;position:relative}
-.hang{margin:0 -4px 14px;position:relative}
+.hang{margin:0 -4px 14px;position:relative;transform-origin:50% -8px;animation:qhHangDrop 720ms cubic-bezier(.3,.7,.4,1) both}
+.hang.is-nudged{animation:qhNudge 480ms cubic-bezier(.3,.7,.4,1) both}
 .hang .string{width:0;height:16px;border-left:2px dashed var(--ink-900);margin:0 auto}
 .tag{background:var(--surface-card);border:2px solid var(--ink-900);box-shadow:4px 5px 0 var(--shadow-ink);position:relative;padding:15px 12px 11px;transform:rotate(-.6deg);cursor:pointer}
 .tag.alt{transform:rotate(.6deg)}

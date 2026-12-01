@@ -47,8 +47,6 @@ const showWin = computed(() => host.assistantOpen && !host.assistantMax)
 /* 按钮态:右缘竖排,避开状态栏与 dock */
 .as-tab{pointer-events:auto;position:absolute;right:0;top:calc(var(--statusbar-height) + 120px);display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px;border:2px solid var(--ink-900);border-right:0;background:var(--accent);color:var(--accent-fg);box-shadow:-3px 3px 0 var(--shadow-ink);cursor:pointer}
 .as-tab__t{writing-mode:vertical-rl;font-size:var(--text-2xs);font-weight:700;letter-spacing:2px}
-/* signal 主题首页右上是待处理等级表,按钮下移到空档处 */
-:global([data-theme='signal']) .as-tab{top:calc(var(--statusbar-height) + 330px)}
 /* 小窗态:右下,dock 上方 */
 .as-win{pointer-events:auto;position:absolute;right:10px;bottom:calc(var(--tabbar-height) + 10px);width:358px;max-width:calc(100% - 20px);height:62%;max-height:calc(100% - var(--statusbar-height) - var(--tabbar-height) - 20px);display:flex}
 .as-win__frame{width:100%;height:100%;display:flex;flex-direction:column;padding:0}

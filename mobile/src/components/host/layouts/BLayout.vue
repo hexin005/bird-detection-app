@@ -21,7 +21,7 @@ const host = useHost()
         <text class="qh-menubar__item">监测</text>
         <text class="qh-menubar__item">告警</text>
         <text class="qh-menubar__item">特效</text>
-        <view class="qh-menubar__right"><text class="time">9:41</text></view>
+        <view class="qh-menubar__right"></view>
       </view>
     </view>
     <view class="page__content">
@@ -39,7 +39,7 @@ const host = useHost()
         <text class="qh-menubar__item">监测</text>
         <text class="qh-menubar__item">告警</text>
         <text class="qh-menubar__item">特效</text>
-        <view class="qh-menubar__right"><text class="time">9:41</text></view>
+        <view class="qh-menubar__right"></view>
       </view>
     </view>
     <view class="page__content"><BAlarmsPage /></view>
@@ -55,7 +55,7 @@ const host = useHost()
         <text class="qh-menubar__item">监测</text>
         <text class="qh-menubar__item">告警</text>
         <text class="qh-menubar__item">特效</text>
-        <view class="qh-menubar__right"><text class="time">9:41</text></view>
+        <view class="qh-menubar__right"></view>
       </view>
     </view>
     <view class="page__content"><BControlPage /></view>
@@ -71,7 +71,7 @@ const host = useHost()
         <text class="qh-menubar__item">监测</text>
         <text class="qh-menubar__item">告警</text>
         <text class="qh-menubar__item">特效</text>
-        <view class="qh-menubar__right"><text class="time">9:41</text></view>
+        <view class="qh-menubar__right"></view>
       </view>
     </view>
     <view class="page__content"><BRecordsPage /></view>
@@ -85,7 +85,7 @@ const host = useHost()
         <svg width="16" height="13" viewBox="0 0 16 13" fill="none"><path d="M2 11V6L6 2h6l2 3v6h-3V8H5v3z" fill="currentColor"/><rect x="6" y="4" width="2" height="2" style="fill:var(--surface-card)"/></svg>
         <text class="qh-menubar__ttl">果园守护</text>
         <text class="qh-menubar__item">鸟类知识库</text>
-        <view class="qh-menubar__right"><text class="time">9:41</text></view>
+        <view class="qh-menubar__right"></view>
       </view>
     </view>
     <view class="page__content"><SpeciesGuide /></view>

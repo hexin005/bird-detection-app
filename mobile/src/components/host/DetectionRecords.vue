@@ -40,7 +40,10 @@ async function load(append = false) {
   const current = ++version; loading.value = true
   try {
     const query = new URLSearchParams({ offset: String(append ? offset : 0), limit: String(PAGE) })
-    if (host.recordDate) query.set('date', host.recordDate)
+    if (host.recordDate) {
+      query.set('date', host.recordDate)
+      query.set('offset_minutes', String(-new Date().getTimezoneOffset()))
+    }
     const data = await host.store.request<{ items: LibraryItem[] }>('/library?' + query)
     if (current !== version) return
     // 偏移量按原始分页累计(列表经 result_ready 过滤后长度不等于原始页大小)

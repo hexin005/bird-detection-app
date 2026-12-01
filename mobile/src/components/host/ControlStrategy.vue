@@ -23,6 +23,7 @@ const removeRule = (r: AutoRule) => host.run(() => host.removeRule(r.id))
 /* ---- 定时巡逻(本地草稿,保存一次提交) ---- */
 const patrolDraft = reactive({ enabled: 0, start_minute: 360, end_minute: 1140, interval: 120, mode: 'acoustic' as RepelMode, duration: 3 })
 const patrolError = ref('')
+const patrolOpen = ref(false)
 const formatMinute = (value: number) => `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`
 const timeSide = ref<'start_minute' | 'end_minute'>('start_minute')
 const hours = computed(() => Array.from({ length: timeSide.value === 'start_minute' ? 24 : 25 }, (_, hour) => hour))
@@ -100,10 +101,11 @@ const saveParams = () => host.run(async() => { await host.store.mutate('/setting
 
   <!-- 定时巡逻 -->
   <view class="cs-card cs-card--flush">
-    <view class="cs-card__hd bar"><text class="t">⏱ 定时巡逻</text>
-      <view class="cs-switch" :class="{ 'is-on': patrolDraft.enabled }" @click="patrolDraft.enabled = patrolDraft.enabled ? 0 : 1"><view class="knob"/></view>
+    <view class="cs-card__hd bar cs-card__hd--toggle" role="button" :aria-expanded="patrolOpen" @click="patrolOpen = !patrolOpen"><text class="t">⏱ 定时巡逻</text>
+      <text class="cs-patrol__summary">{{ host.patrol?.enabled ? '已启用' : '未启用' }} · {{ formatMinute(host.patrol?.start_minute ?? patrolDraft.start_minute) }}–{{ formatMinute(host.patrol?.end_minute ?? patrolDraft.end_minute) }}</text>
     </view>
-    <view class="cs-patrol">
+    <view v-if="patrolOpen" class="cs-patrol">
+      <view class="cs-frow"><text class="lab">启用</text><view class="cs-switch" :class="{ 'is-on': patrolDraft.enabled }" role="switch" :aria-checked="!!patrolDraft.enabled" @click="patrolDraft.enabled = patrolDraft.enabled ? 0 : 1"><view class="knob"/></view></view>
       <view class="cs-frow cs-frow--time"><text class="lab">时段</text>
         <view class="cs-hours">
           <view class="cs-time" :class="{ 'is-on': timeSide === 'start_minute' }" @click="timeSide = 'start_minute'"><text class="cs-time__label">开始</text><text class="mono">{{ formatMinute(patrolDraft.start_minute) }}</text></view>
@@ -156,14 +158,16 @@ const saveParams = () => host.run(async() => { await host.store.mutate('/setting
 .cs-card__hd .t{flex:1;font-size:13.5px;font-weight:800;color:var(--ink-900);letter-spacing:1px}
 .cs-card__hd .s{font-size:10px;color:var(--ink-400)}
 .cs-card__hd.bar{padding:10px 13px;margin:0;border-bottom:2px solid var(--ink-900)}
+.cs-card__hd--toggle{cursor:pointer}
+.cs-patrol__summary{font-size:11px;color:var(--ink-400);white-space:nowrap}
 .cs-rule{display:flex;align-items:center;gap:10px;padding:9px 13px;border-bottom:1px dashed var(--line-strong)}
 .cs-rule__mid{flex:1;min-width:0}
 .cs-rule__mid .n{display:block;font-size:12.5px;font-weight:800;color:var(--ink-900)}
 .cs-rule__mid .d{display:block;font-size:10px;color:var(--ink-400);margin-top:2px}
 .cs-switch{width:38px;height:20px;border:2px solid var(--ink-900);position:relative;flex-shrink:0;cursor:pointer;background:var(--surface-card)}
-.cs-switch .knob{position:absolute;top:1px;left:1px;width:14px;height:14px;background:var(--ink-900);transition:left .15s}
+.cs-switch .knob{position:absolute;top:1px;left:1px;width:14px;height:14px;background:var(--ink-900);transition:transform 80ms steps(1, end)}
 .cs-switch.is-on{background:var(--ink-900)}
-.cs-switch.is-on .knob{left:auto;right:1px;background:var(--surface-card)}
+.cs-switch.is-on .knob{transform:translateX(19px);background:var(--surface-card)}
 .cs-del{font-size:12px;color:var(--ink-400);padding:4px;cursor:pointer}
 .cs-emptynote{padding:10px 13px;font-size:11.5px;color:var(--ink-400)}
 .cs-addbar{padding:10px 13px;font-size:12.5px;font-weight:800;color:var(--ink-900);text-align:center;border-top:2px solid var(--ink-900);cursor:pointer}

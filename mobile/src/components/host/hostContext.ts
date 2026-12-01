@@ -4,7 +4,7 @@ import { computed, reactive, ref } from 'vue'
 import { useOrchard } from '../../store'
 import type { Alarm, AutoRule, Command, Event, LibrarySummary, Patrol, Preferences } from '../../types'
 import { askAssistant, assistantState, resetAssistant, stopAssistant } from '../../data/assistantStore'
-import { applyTheme, type ThemeId } from '../../theme'
+import { applyTheme, startupTheme, type ThemeId } from '../../theme'
 
 export type PageId = 'monitor' | 'alarms' | 'control' | 'records' | 'guide' | 'me' | 'themes' | 'analytics'
 export type RepelMode = 'acoustic' | 'infrared' | 'both'
@@ -35,6 +35,18 @@ export const modeMeta: Record<RepelMode, { name: string; device: string; code: s
 export const modeCn: Record<RepelMode, string> = { acoustic: '声波', infrared: '红外', both: '双模' }
 export const triggerCn: Record<string, string> = { alarm_any: '告警出现', alarm_burst: '10 分钟内 ≥3 报' }
 
+/** 检测完成却无告警的可读原因(后端 alarm_diag),供汇总卡友好提示 */
+export function alarmDiagText(diag?: { reason: string; max_confidence: number; threshold: number; longest_streak: number; required: number } | null): string {
+  if (!diag) return ''
+  const pct = (v: number) => Math.round(v * 100)
+  switch (diag.reason) {
+    case 'low_conf': return `检出鸟类但置信度偏低（最高 ${pct(diag.max_confidence)}% ＜ 阈值 ${pct(diag.threshold)}%），未触发告警 · 可在设置调低置信度阈值`
+    case 'short_streak': return `鸟类停留太短（最长连续 ${diag.longest_streak} 帧 ＜ 要求 ${diag.required} 帧），未触发告警 · 可在设置调小连续检出帧数`
+    case 'merged': return `已达告警条件，但同鸟种在合并间隔内被吸收 · 见告警页该鸟种记录`
+    default: return ''
+  }
+}
+
 /* R1 巡逻日志:事件按指令链(ref=C*)归组,自动化上下文事件作为组副标题 */
 export type EventGroup = {
   key: string; kind: 'command' | 'detection' | 'ignored' | 'auto'
@@ -54,8 +66,10 @@ export function createHost() {
   const detailId = ref('')
   const preferences = reactive<Preferences>({ scenario: 'normal', confidence: .45, consecutive: 3, cooldown: 60 })
   const older = ref<Event[]>([]), historyEnd = ref(false)
+  /** 时间轴(只记鸟情)专用:检测事件单独分页,避免混入指令/自动化事件导致「加载更多」空点 */
+  const detectionEnd = ref(false)
   const fetchedAlarm = ref<Alarm | null>(null), fetchedCommand = ref<Command | null>(null)
-  const theme = ref<ThemeId>('b1bit')
+  const theme = ref<ThemeId>(startupTheme())
   const rules = ref<AutoRule[]>([])
   const patrol = ref<Patrol | null>(null)
   /** 记录页统计(一检一记):今日/累计的检测场次与发现鸟数,进入记录页时刷新 */
@@ -182,6 +196,13 @@ export function createHost() {
     const result = await store.request<{ items: Event[] }>('/history?kind=events&before=' + before)
     older.value.push(...result.items); historyEnd.value = result.items.length < 100
   }
+  /** 时间轴续拉:只取检测事件,保证每次「加载更多」都有鸟情行可见(或到底隐藏按钮) */
+  async function loadDetectionHistory() {
+    const ids = [...older.value, ...(s.value?.events || [])].filter(e => e.kind === 'detection').map(e => e.id)
+    const query = ids.length ? '/history?kind=detection&before=' + Math.min(...ids) : '/history?kind=detection'
+    const result = await store.request<{ items: Event[] }>(query)
+    older.value.push(...result.items); detectionEnd.value = result.items.length < 100
+  }
   /** 统一忽略动作(主题页语义调用;告警弹窗同款接口) */
   async function requestIgnore(id: string) {
     await store.mutate('/alarms/' + id + '/ignore')
@@ -283,6 +304,7 @@ export function createHost() {
   /** 登录/登出时的会话级清理 */
   function onTokenChange(token: string | undefined) {
     modal.value = ''; older.value = []; selectedAlarm.value = null
+    historyEnd.value = false; detectionEnd.value = false
     fetchedAlarm.value = fetchedCommand.value = null
     assistantOpen.value = false
     assistantMax.value = false
@@ -298,7 +320,7 @@ export function createHost() {
     rules, patrol, recordsSummary, alarmSpecies, guideSpecies, recordDate, assistantOpen, assistantMax,
     run, nav, openAlarm, replayAlarm, settings, openScene, handle, execute, notify, requestIgnore, viewSpeciesAlarms, viewSpeciesGuide,
     quickRepel, loadAutomation, saveRule, removeRule, savePatrol, askAIAbout, applyAdvice,
-    inspectEvent, loadHistory, refreshToday, loadRecordsSummary, resetTransient, setTheme, onTokenChange,
+    inspectEvent, loadHistory, loadDetectionHistory, detectionEnd, refreshToday, loadRecordsSummary, resetTransient, setTheme, onTokenChange,
   })
   return host
 }

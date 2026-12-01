@@ -13,7 +13,7 @@ const GLOBAL_KEY = 'bird-theme'
 const THEME_IDS = THEMES.map(t => t.id)
 
 export function normalizeTheme(value: unknown): ThemeId {
-  return THEME_IDS.includes(value as ThemeId) ? (value as ThemeId) : 'b1bit'
+  return THEME_IDS.includes(value as ThemeId) ? (value as ThemeId) : 'signal'
 }
 
 /** 只改界面 + 全局缓存(登出后登录页延续上次主题)。 */

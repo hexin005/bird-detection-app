@@ -44,7 +44,7 @@ const durs = [
     </view>
   </view>
 
-  <view class="rc-raise" :class="{ disabled: host.store.busy || host.offline || !!host.store.active }" @click="!(host.store.busy || host.offline || !!host.store.active) && (host.modal = 'mConfirm')">
+  <view class="rc-raise" :class="{ disabled: host.store.busy || host.offline || !!host.store.active, run: !!host.store.active }" @click="!(host.store.busy || host.offline || !!host.store.active) && (host.modal = 'mConfirm')">
     <i class="rivet l"/><i class="rivet r"/>
     <view class="hz"/>
     <text class="t">升起驱离信号</text>

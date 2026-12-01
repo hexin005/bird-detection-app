@@ -48,8 +48,8 @@
 [data-theme="signal"] .qh-btn--primary:active { box-shadow:1px 1px 0 rgba(25,25,25,.3); }
 [data-theme="signal"] .qh-3dbtn { background:#191919; color:#f5c400; border-color:#191919; }
 [data-theme="signal"] .qh-menubar__ttl { background:#191919; color:#f5c400; letter-spacing:2px; }
-/* 告警卡挂牌化:顶部打孔 + 轻微摇摆 */
-[data-theme="signal"] .qh-alarmcard { position:relative; padding-top:16px; background:#fbfaf4; transform-origin:50% -14px; animation:qhSway 5s ease-in-out infinite; }
+/* 告警卡挂牌化:顶部打孔 + 到达时单次阻尼摆(静止是常态,禁止永动摇摆) */
+[data-theme="signal"] .qh-alarmcard { position:relative; padding-top:16px; background:#fbfaf4; transform-origin:50% -14px; animation:qhSettle 640ms cubic-bezier(.3,.7,.4,1) both; }
 [data-theme="signal"] .qh-alarmcard::before { content:''; position:absolute; left:50%; top:4px; transform:translateX(-50%);
   width:9px; height:9px; border-radius:50%; background:#f2f1ea; border:2px solid #191919; }
 [data-theme="signal"] .qh-mask .qh-alarmcard { animation:none; }
@@ -57,6 +57,8 @@
 [data-theme="signal"] .qh-menubar { background:#191919; color:#f2f1ea; }
 [data-theme="signal"] .qh-menubar__item { color:#9a9a92; }
 [data-theme="signal"] .qh-menubar__right .time { color:#f2f1ea; }
+/* 只移动助手悬浮按钮，不影响主题容器和手机壳的位置 */
+[data-theme="signal"] .as-tab { top:calc(var(--statusbar-height) + 330px); }
 /* 分段/选项选中 = 红色挂牌 */
 [data-theme="signal"] .qh-seg__item.is-active { background:#d3212c; }
 [data-theme="signal"] .qh-duropt.is-selected { background:#d3212c; border-color:#d3212c; }
@@ -66,3 +68,6 @@
 [data-theme="signal"] .qh-devicecard { position:relative; padding-top:22px; }
 [data-theme="signal"] .qh-devicecard::before { content:''; position:absolute; left:-2px; right:-2px; top:-2px; height:10px;
   background:repeating-linear-gradient(-45deg, #f5c400 0 12px, #191919 12px 24px); border-bottom:2px solid #191919; }
+/* 进度逐格卷动(信号站:10 格);开关卡扣过冲(≤1px,非通用弹簧) */
+[data-theme="signal"] .qh-progress__bar { transition-timing-function:steps(10, end); }
+[data-theme="signal"] .cs-switch .knob { transition:transform 120ms cubic-bezier(.34,1.3,.4,1); }

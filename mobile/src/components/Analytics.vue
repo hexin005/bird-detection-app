@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useOrchard } from '../store'
 import { useHost } from './host/hostContext'
+import OdometerNum from './host/OdometerNum.vue'
 import { SPECIES_GUIDE } from '../data/speciesGuide'
 import type { Stats } from '../types'
 
@@ -21,34 +22,14 @@ const hoverSlice = ref<string | null>(null)
 const animate = ref(false)
 const displayNumbers = ref({ sessions: 0, birds: 0, alarms: 0, rate: 0 })
 let animationTimer: ReturnType<typeof setTimeout> | undefined
-let numberTimer: ReturnType<typeof setTimeout> | undefined
-let numberFrame = 0
+/** 大数字交给里程计组件逐位滚落(首屏一次 roll),此处只做瞬时赋值,不再 rAF 柔滑计数 */
 function animateNumbers(result: Stats) {
-  cancelAnimationFrame(numberFrame)
-  clearTimeout(numberTimer)
-  const target = {
+  displayNumbers.value = {
     sessions: (result.task_trend || []).reduce((sum, n) => sum + n, 0),
     birds: (result.bird_trend || []).reduce((sum, n) => sum + n, 0),
     alarms: Object.values(result.breakdown || {}).reduce((sum, n) => sum + n, 0),
     rate: result.exec?.total ? Math.round(result.exec.completed / result.exec.total * 100) : 0,
   }
-  if (typeof window === 'undefined' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    displayNumbers.value = target
-    return
-  }
-  displayNumbers.value = { sessions: 0, birds: 0, alarms: 0, rate: 0 }
-  const started = performance.now()
-  function step(now: number) {
-    const progress = Math.min(1, (now - started) / 700)
-    const eased = 1 - (1 - progress) ** 3
-    displayNumbers.value = {
-      sessions: Math.round(target.sessions * eased), birds: Math.round(target.birds * eased),
-      alarms: Math.round(target.alarms * eased), rate: Math.round(target.rate * eased),
-    }
-    if (progress < 1) numberFrame = requestAnimationFrame(step)
-  }
-  numberFrame = requestAnimationFrame(step)
-  numberTimer = setTimeout(() => { cancelAnimationFrame(numberFrame); displayNumbers.value = target }, 850)
 }
 const notify = (m: string) => uni.showToast({ title: m, icon: 'none', duration: 2500 })
 
@@ -73,7 +54,7 @@ async function load() {
     if (sequence === loadSequence) loading.value = false
   }
 }
-onBeforeUnmount(() => { ++loadSequence; clearTimeout(animationTimer); clearTimeout(numberTimer); cancelAnimationFrame(numberFrame) })
+onBeforeUnmount(() => { ++loadSequence; clearTimeout(animationTimer) })
 // 页面常驻 DOM,启动时未登录:仅在切入本页时加载
 defineExpose({ load })
 function pick(next: 'today' | '7d' | '30d') { if (range.value !== next) { range.value = next; void load() } }
@@ -284,10 +265,10 @@ function onPieBg() { selectedSlice.value = null }
 
   <template v-if="isB">
     <view class="qh-an-hero" :class="{ 'is-animated': animate }">
-      <view><b>{{ displayNumbers.sessions }}</b><text>检测场次</text></view>
-      <view><b>{{ displayNumbers.birds }}</b><text>发现鸟数</text></view>
-      <view><b>{{ displayNumbers.alarms }}</b><text>检测告警</text></view>
-      <view><b>{{ displayNumbers.rate }}%</b><text>驱离完成率</text></view>
+      <view><b><OdometerNum :value="displayNumbers.sessions" /></b><text>检测场次</text></view>
+      <view><b><OdometerNum :value="displayNumbers.birds" /></b><text>发现鸟数</text></view>
+      <view><b><OdometerNum :value="displayNumbers.alarms" /></b><text>检测告警</text></view>
+      <view><b><OdometerNum :value="displayNumbers.rate" />%</b><text>驱离完成率</text></view>
     </view>
     <view class="qh-an-chips">
       <button :class="{ on: range === 'today' }" @click="pick('today')">今日</button>

@@ -24,7 +24,7 @@ const tabs = [
         <svg width="16" height="13" viewBox="0 0 16 13" fill="none"><path d="M2 11V6L6 2h6l2 3v6h-3V8H5v3z" fill="currentColor"/><rect x="6" y="4" width="2" height="2" style="fill:var(--surface-card)"/></svg>
         <text class="qh-menubar__ttl">果园塔台</text>
         <text class="qh-menubar__item">QINGHE TWR</text>
-        <view class="qh-menubar__right"><text class="time">9:41 LCL</text></view>
+        <view class="qh-menubar__right"></view>
       </view>
     </view>
     <view class="page__content"><TowerMonitor /></view>
@@ -36,7 +36,7 @@ const tabs = [
       <view class="qh-menubar">
         <text class="qh-menubar__ttl">果园塔台</text>
         <text class="qh-menubar__item">告警板 · BOARD</text>
-        <view class="qh-menubar__right"><text class="time">9:41 LCL</text></view>
+        <view class="qh-menubar__right"></view>
       </view>
     </view>
     <view class="page__content"><TowerAlarmPage /></view>
@@ -47,7 +47,7 @@ const tabs = [
       <view class="qh-menubar">
         <text class="qh-menubar__ttl">果园塔台</text>
         <text class="qh-menubar__item">放行 · CLEARANCE</text>
-        <view class="qh-menubar__right"><text class="time">9:41 LCL</text></view>
+        <view class="qh-menubar__right"></view>
       </view>
     </view>
     <view class="page__content"><TowerControlPage /></view>
@@ -58,7 +58,7 @@ const tabs = [
       <view class="qh-menubar">
         <text class="qh-menubar__ttl">果园塔台</text>
         <text class="qh-menubar__item">日志 · LOG</text>
-        <view class="qh-menubar__right"><text class="time">9:41 LCL</text></view>
+        <view class="qh-menubar__right"></view>
       </view>
     </view>
     <view class="page__content"><TowerRecordsPage /></view>

@@ -3,7 +3,7 @@ import hashlib
 import secrets
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .store import Conflict
@@ -123,7 +123,7 @@ class VideoLibrary:
             db.executemany('INSERT INTO samples (task_id,species,video_time,count,confidence,frame_id,user_id) VALUES (?,?,?,?,?,?,?)',
                 [(task_id, species, timestamp, values[0], values[1], frame_id, owner_id) for species, values in grouped.items()])
 
-    def list(self, species=None, offset=0, user_id=None, date=None, limit=30):
+    def list(self, species=None, offset=0, user_id=None, date=None, limit=30, offset_minutes=None):
         # date='YYYY-MM-DD' 时只返回该本地自然日的任务;非法日期忽略(不过滤)
         scope = 'AND t.user_id=?' if user_id is not None else ''
         conds, args = [], []
@@ -132,7 +132,10 @@ class VideoLibrary:
             args.append(species)
         if date:
             try:
-                start = datetime.strptime(date, '%Y-%m-%d').timestamp()
+                local_day = datetime.strptime(date, '%Y-%m-%d')
+                if offset_minutes is not None:
+                    local_day = local_day.replace(tzinfo=timezone(timedelta(minutes=offset_minutes)))
+                start = local_day.timestamp()
             except (TypeError, ValueError):
                 start = None
             if start is not None:
@@ -180,8 +183,37 @@ class VideoLibrary:
         row['intervals'] = [{'species': species, **span} for species, spans in intervals.items() for span in spans]
         row['species'] = self.store.rows('SELECT species,MIN(video_time) first_seen,MAX(video_time) last_seen,MAX(count) peak_count FROM samples WHERE task_id=? GROUP BY species', (task_id,))
         row['alarms'] = self.store.rows('SELECT * FROM alarms WHERE task_id=? ORDER BY video_time', (task_id,))
+        row['alarm_diag'] = self.alarm_diag(task_id, samples, row['alarms'])
         row['stream_ready'] = (self.job_dir(task_id) / 'index.m3u8').exists()
         return row
+
+    def alarm_diag(self, task_id, samples, alarms):
+        """检测完成却无告警时,给出可读原因(置信度太低/停留太短/被合并),供前端友好提示。
+        有告警时返回 None。连续帧以抽样帧间隔(stride)推断,缺检帧会自然打断连击。"""
+        if alarms:
+            return None
+        config = self.store.config()
+        threshold, required = config['confidence'], config['consecutive']
+        if not samples:
+            return {'reason': 'no_bird', 'max_confidence': 0, 'threshold': threshold, 'longest_streak': 0, 'required': required}
+        max_conf = max(s['confidence'] for s in samples)
+        frames = sorted({s['frame_id'] for s in samples})
+        stride = min((b - a for a, b in zip(frames, frames[1:])), default=1) or 1
+        longest = 0
+        for species in {s['species'] for s in samples}:
+            ids = sorted(s['frame_id'] for s in samples if s['species'] == species)
+            streak = 1
+            for a, b in zip(ids, ids[1:]):
+                streak = streak + 1 if b - a == stride else 1
+                longest = max(longest, streak)
+            longest = max(longest, streak)
+        if max_conf < threshold:
+            reason = 'low_conf'
+        elif longest < required:
+            reason = 'short_streak'
+        else:
+            reason = 'merged'
+        return {'reason': reason, 'max_confidence': max_conf, 'threshold': threshold, 'longest_streak': longest, 'required': required}
 
     def species(self, user_id=None):
         scope = 'WHERE t.user_id=?' if user_id is not None else ''

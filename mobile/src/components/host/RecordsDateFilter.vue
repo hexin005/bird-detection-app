@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 记录页挂绳日历(B/C 共用):顶部一根短绳挂一枚小牌,点牌日历垂下展开;
 // 选某天=只看该日(写入 host.recordDate),清除恢复全部。面板内不做区间,保持轻量。
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useHost } from './hostContext'
 
 const host = useHost()
@@ -9,6 +9,39 @@ const open = ref(false)
 const now = new Date()
 const viewYear = ref(now.getFullYear())
 const viewMonth = ref(now.getMonth()) // 0-based
+const recordDays = ref<Record<string, { detections: number; archives: number }>>({})
+const loadingCounts = ref(false)
+const countError = ref(false)
+let requestVersion = 0
+async function loadRecordDays() {
+  const version = ++requestVersion
+  loadingCounts.value = true
+  countError.value = false
+  try {
+    const query = new URLSearchParams({
+      year: String(viewYear.value), month: String(viewMonth.value + 1),
+      offset_minutes: String(-new Date().getTimezoneOffset()),
+    })
+    const result = await host.store.request<{ days: { day: string; detections: number; archives: number }[] }>('/history/record-days?' + query)
+    if (version !== requestVersion) return
+    recordDays.value = Object.fromEntries(result.days.map(row => [row.day, row]))
+  } catch {
+    if (version === requestVersion) { recordDays.value = {}; countError.value = true }
+  } finally {
+    if (version === requestVersion) loadingCounts.value = false
+  }
+}
+watch([viewYear, viewMonth], () => { if (open.value) void loadRecordDays() })
+function toggleCalendar() {
+  open.value = !open.value
+  if (open.value) void loadRecordDays()
+}
+function countFor(value?: string) {
+  if (!value) return 0
+  const row = recordDays.value[value]
+  return row ? (host.theme === 'signal' ? row.detections : row.archives) : 0
+}
+const countLabel = (count: number) => count > 99 ? '99+' : String(count)
 
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'] as const
 
@@ -54,7 +87,7 @@ function clear() {
     <view class="rdf__rope"/>
     <view class="rdf__tag" :class="{ 'is-on': !!host.recordDate }" role="button"
       :aria-label="host.recordDate ? `日期筛选:${tagText},点击修改` : '按日期筛选记录'"
-      @click="open = !open">
+      @click="toggleCalendar">
       <text v-if="host.recordDate" class="rdf__tagtext">{{ tagText }}</text>
       <template v-else>
         <svg width="12" height="12" viewBox="0 0 14 14" fill="none">
@@ -65,7 +98,7 @@ function clear() {
       </template>
     </view>
 
-    <view v-if="open" class="rdf__cal">
+    <view v-show="open" class="rdf__cal">
       <view class="rdf__hd">
         <view class="rdf__nav"><text class="rdf__arrow" @click="shiftMonth(-1)">‹</text><text class="rdf__ym">{{ viewYear }}年{{ viewMonth + 1 }}月</text><text class="rdf__arrow" @click="shiftMonth(1)">›</text></view>
         <view class="rdf__ops">
@@ -77,9 +110,10 @@ function clear() {
       <view class="rdf__grid">
         <view v-for="(c, i) in cells" :key="i" class="rdf__cell"
           :class="{ 'is-empty': !c.day, 'is-sel': c.value && c.value === host.recordDate, 'is-today': c.value && c.value === todayValue }"
-          @click="pick(c.value)"><text v-if="c.day">{{ c.day }}</text></view>
+          :aria-label="c.value ? `${c.value}${countFor(c.value) ? `，${countFor(c.value)}条检测记录` : '，无检测记录'}` : undefined"
+          @click="pick(c.value)"><text v-if="c.day" class="rdf__day">{{ c.day }}</text><text v-if="countFor(c.value)" class="rdf__count">{{ countLabel(countFor(c.value)) }}</text></view>
       </view>
-      <text class="rdf__hint">点某一天 = 只看该日 · 清除筛选恢复全部</text>
+      <text class="rdf__hint">{{ countError ? '记录数暂不可用，仍可按日期筛选' : loadingCounts ? '正在读取检测记录数…' : '右上角数字 = 当日检测记录数 · 点日期筛选' }}</text>
     </view>
   </view>
 </template>
@@ -103,7 +137,9 @@ function clear() {
 .rdf__x{font-size:10px;font-weight:900;border:2px solid var(--ink-900);width:18px;height:18px;display:flex;align-items:center;justify-content:center;color:var(--ink-900)}
 .rdf__week,.rdf__grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
 .rdf__week text{text-align:center;font-size:9px;font-weight:800;color:var(--ink-400);padding:2px 0}
-.rdf__cell{height:31px;display:flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:700;border:2px solid transparent;background:var(--surface-canvas);cursor:pointer;color:var(--ink-900)}
+.rdf__cell{position:relative;height:35px;font-size:11.5px;font-weight:700;border:2px solid transparent;background:var(--surface-canvas);cursor:pointer;color:var(--ink-900)}
+.rdf__day{position:absolute;left:5px;bottom:3px;line-height:1;font-variant-numeric:tabular-nums}
+.rdf__count{position:absolute;top:1px;right:1px;min-width:13px;height:13px;padding:0 2px;background:var(--accent);color:var(--accent-fg);border:1px solid var(--ink-900);font-family:var(--font-num);font-size:8px;font-weight:900;line-height:11px;text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}
 .rdf__cell:hover{border-color:var(--ink-900)}
 .rdf__cell.is-empty{background:transparent;border:none;cursor:default}
 .rdf__cell.is-sel{background:#f5c400;border-color:var(--ink-900)}

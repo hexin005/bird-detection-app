@@ -48,9 +48,20 @@ watch(() => host.s?.alarms.find(a => a.id === host.selectedAlarm)?.status, st =>
   if (st && st !== 'new') host.selectedAlarm = null
 })
 
-// 新告警提醒:待处理新增时提示音/通知/标题闪烁;进入告警页或清零后停止
+// 新告警提醒:待处理新增时提示音/通知/标题闪烁 + B 主题壳层反色闪(系统 beep 视觉);进入告警页或清零后停止
 watch(() => host.s?.counts.pending, (now, prev) => {
-  if (prev !== undefined && (now ?? 0) > prev) alertNewAlarms((now ?? 0) - prev)
+  if (prev !== undefined && (now ?? 0) > prev) {
+    alertNewAlarms((now ?? 0) - prev)
+    if (host.theme === 'b1bit' && typeof document !== 'undefined') {
+      const shell = document.querySelector('.phone')
+      if (shell) {
+        shell.classList.remove('qh-invertflash')
+        void (shell as HTMLElement).offsetWidth
+        shell.classList.add('qh-invertflash')
+        setTimeout(() => shell.classList.remove('qh-invertflash'), 220)
+      }
+    }
+  }
   if ((now ?? 0) === 0) stopAlertTitleFlash()
 })
 watch(() => host.page, p => { if (p === 'alarms') stopAlertTitleFlash() })
@@ -101,7 +112,7 @@ function updatePreference(key: 'confidence' | 'consecutive' | 'cooldown', value:
         <text class="qh-menubar__item">监测</text>
         <text class="qh-menubar__item">告警</text>
         <text class="qh-menubar__item">特效</text>
-        <view class="qh-menubar__right"><text class="time">9:41</text></view>
+        <view class="qh-menubar__right"></view>
       </view>
     </view>
     <view class="page__content"><MeHome ref="meHomeRef" @nav="host.nav" /></view>
@@ -114,7 +125,7 @@ function updatePreference(key: 'confidence' | 'consecutive' | 'cooldown', value:
         <svg width="16" height="13" viewBox="0 0 16 13" fill="none"><path d="M2 11V6L6 2h6l2 3v6h-3V8H5v3z" fill="currentColor"/><rect x="6" y="4" width="2" height="2" style="fill:var(--surface-card)"/></svg>
         <text class="qh-menubar__ttl">主题</text>
         <text class="qh-menubar__item">大图预览</text>
-        <view class="qh-menubar__right"><text class="time">9:41</text></view>
+        <view class="qh-menubar__right"></view>
       </view>
     </view>
     <view class="page__content"><ThemePicker :current="host.theme" @apply="host.setTheme" /></view>
@@ -127,7 +138,7 @@ function updatePreference(key: 'confidence' | 'consecutive' | 'cooldown', value:
         <svg width="16" height="13" viewBox="0 0 16 13" fill="none"><path d="M2 11V6L6 2h6l2 3v6h-3V8H5v3z" fill="currentColor"/><rect x="6" y="4" width="2" height="2" style="fill:var(--surface-card)"/></svg>
         <text class="qh-menubar__ttl">数据分析</text>
         <text class="qh-menubar__item">东区 · 01 号监控点</text>
-        <view class="qh-menubar__right"><text class="time">9:41</text></view>
+        <view class="qh-menubar__right"></view>
       </view>
     </view>
     <view class="page__content"><Analytics ref="analyticsRef" /></view>
@@ -140,7 +151,7 @@ function updatePreference(key: 'confidence' | 'consecutive' | 'cooldown', value:
         <text class="qh-menubar__back" @click="host.assistantMax = false; host.assistantOpen = true">— 缩回</text>
         <text class="qh-menubar__ttl">AI 助手</text>
         <text class="qh-menubar__item">青禾问答</text>
-        <view class="qh-menubar__right"><text class="time">9:41</text></view>
+        <view class="qh-menubar__right"></view>
       </view>
     </view>
     <view class="page__content as-page"><AssistantChat /></view>
@@ -174,6 +185,7 @@ function updatePreference(key: 'confidence' | 'consecutive' | 'cooldown', value:
   <!-- ======================= 弹窗:告警详情 ======================= -->
   <view v-if="host.modal === 'mAlarm' && host.alarm" class="qh-mask qh-mask--center is-open" @click.self="host.modal = ''">
     <view class="qh-dialog">
+      <view class="qh-dialog__hang"/>
       <view class="qh-dialog__titlerow"><text class="qh-dialog__title">告警详情</text><button class="qh-iconbtn--sm" aria-label="关闭告警详情" @click="host.modal = ''">×</button></view>
       <image class="qh-detailimg" :src="host.store.media('captures/' + host.alarm!.snapshot)" mode="aspectFill"/>
       <view class="qh-dialog__titlerow"><text class="qh-dialog__title">{{ host.alarm!.species }} · {{ host.alarm!.count }} 只</text><text :class="alarmClass(host.alarm!.status)">{{ names(host.alarm!.status) }}</text></view>
@@ -198,6 +210,7 @@ function updatePreference(key: 'confidence' | 'consecutive' | 'cooldown', value:
   <!-- ======================= 弹窗:确认执行 ======================= -->
   <view v-if="host.modal === 'mConfirm'" class="qh-mask qh-mask--center is-open" @click.self="host.modal = ''">
     <view class="qh-dialog">
+      <view class="qh-dialog__hang"/>
       <view style="width:44px;height:44px;background:var(--warn-bg);color:var(--warn-fg);display:flex;align-items:center;justify-content:center;">
         <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><path d="M3 8v4h3l4 3.5v-11L6 8H3z" fill="currentColor"/><path d="M13 7a4.5 4.5 0 010 6M15.5 5a8 8 0 010 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
       </view>

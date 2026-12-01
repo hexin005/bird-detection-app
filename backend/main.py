@@ -8,6 +8,7 @@ import time
 import secrets
 from urllib.parse import unquote
 from contextlib import asynccontextmanager
+from datetime import date as CalendarDate
 from typing import Literal, Optional
 
 import cv2
@@ -442,12 +443,54 @@ def create_app(settings=None):
         return snapshot(user[0])
 
     @app.get('/api/history')
-    def history(kind: Literal['alarms', 'commands', 'events'], offset: int = Query(0, ge=0), before: Optional[int] = None, user=Depends(auth)):
-        order = 'id' if kind == 'events' else 'at'
+    def history(kind: Literal['alarms', 'commands', 'events', 'detection'], offset: int = Query(0, ge=0), before: Optional[int] = None, user=Depends(auth)):
+        order = 'id' if kind in ('events', 'detection') else 'at'
         scope = 'AND user_id=?'
-        if kind == 'events' and before is not None:
-            return {'items': store.rows(f'SELECT * FROM events WHERE id<? {scope} ORDER BY id DESC LIMIT 100', (before, user[1]))}
+        if kind in ('events', 'detection'):
+            cond = "kind='detection' AND " if kind == 'detection' else ''
+            if before is not None:
+                return {'items': store.rows(f'SELECT * FROM events WHERE {cond}id<? {scope} ORDER BY id DESC LIMIT 100', (before, user[1]))}
+            return {'items': store.rows(f'SELECT * FROM events WHERE {cond}1=1 {scope} ORDER BY id DESC LIMIT 100', (user[1],))}
         return {'items': store.rows(f'SELECT * FROM {kind} WHERE 1=1 {scope} ORDER BY {order} DESC LIMIT 100 OFFSET ?', (user[1], offset))}
+
+    @app.get('/api/history/record-days')
+    def record_days(year: int = Query(..., ge=2000, le=2100), month: int = Query(..., ge=1, le=12),
+                    offset_minutes: int = Query(0, ge=-720, le=840), user=Depends(auth)):
+        """当前账号某月每天的鸟情发现数和已归档检测数，供记录页日历角标使用。"""
+        from datetime import datetime, timedelta, timezone
+        zone = timezone(timedelta(minutes=offset_minutes))
+        start = datetime(year, month, 1, tzinfo=zone).timestamp()
+        end_year, end_month = (year + 1, 1) if month == 12 else (year, month + 1)
+        end = datetime(end_year, end_month, 1, tzinfo=zone).timestamp()
+        shift = offset_minutes * 60
+        rows = store.rows('''
+            SELECT day, SUM(detections) AS detections, SUM(archives) AS archives FROM (
+              SELECT strftime('%Y-%m-%d', at + ?, 'unixepoch') AS day,
+                     COUNT(*) AS detections, 0 AS archives
+              FROM events WHERE user_id=? AND kind='detection' AND at>=? AND at<?
+              GROUP BY day
+              UNION ALL
+              SELECT strftime('%Y-%m-%d', t.at + ?, 'unixepoch') AS day,
+                     0 AS detections, COUNT(*) AS archives
+              FROM tasks t JOIN videos v ON v.id=t.video_id
+              WHERE t.user_id=? AND t.result_ready=1 AND t.at>=? AND t.at<?
+              GROUP BY day
+            ) GROUP BY day ORDER BY day
+        ''', (shift, user[1], start, end, shift, user[1], start, end))
+        return {'days': rows}
+
+    @app.get('/api/history/detection-day')
+    def detection_day(day: CalendarDate = Query(...), offset_minutes: int = Query(0, ge=-720, le=840),
+                      offset: int = Query(0, ge=0), user=Depends(auth)):
+        """按客户端自然日读取当前账号的鸟情发现，供时间轴日期筛选使用。"""
+        from datetime import datetime, time as day_time, timedelta, timezone
+        zone = timezone(timedelta(minutes=offset_minutes))
+        start = datetime.combine(day, day_time.min, tzinfo=zone).timestamp()
+        end = (datetime.combine(day, day_time.min, tzinfo=zone) + timedelta(days=1)).timestamp()
+        rows = store.rows('''SELECT * FROM events WHERE user_id=? AND kind='detection'
+                             AND at>=? AND at<? ORDER BY id DESC LIMIT 101 OFFSET ?''',
+                          (user[1], start, end, offset))
+        return {'items': rows[:100], 'has_more': len(rows) > 100}
 
     @app.get('/api/detail/{kind}/{record_id}')
     def detail(kind: Literal['alarms', 'commands'], record_id: str, user=Depends(auth)):
@@ -492,8 +535,8 @@ def create_app(settings=None):
 
     @app.get('/api/library')
     def library(species: Optional[str] = None, offset: int = Query(0, ge=0), date: Optional[str] = None,
-                limit: int = Query(30, ge=1, le=100), user=Depends(auth)):
-        return {'items': monitor.library.list(species, offset, user[1], date=date, limit=limit),
+                limit: int = Query(30, ge=1, le=100), offset_minutes: Optional[int] = Query(None, ge=-720, le=840), user=Depends(auth)):
+        return {'items': monitor.library.list(species, offset, user[1], date=date, limit=limit, offset_minutes=offset_minutes),
                 'species': monitor.library.species(user[1]),
                 'alarm_groups': monitor.library.alarm_groups(user[1]),
                 'guide_images': [name for name in species_names if species_image(name)]}
