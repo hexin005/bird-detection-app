@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 from .detector import AlarmGate, NAMES, VideoMonitor
+from .bird_events import ZoneReplay, sample_row
 from .store import Conflict
 from .video_library import VideoLibrary
 
@@ -44,7 +45,7 @@ class VideoPipeline(VideoMonitor):
         self.selected = None
         self.last_task = None
 
-    def start(self, video_id=None, user_id=None):
+    def start(self, video_id=None, user_id=None, fruit_zone=None):
         with self.lock:
             if self.thread and self.thread.is_alive():
                 raise Conflict('已有分析任务，请等待完成或停止')
@@ -60,7 +61,8 @@ class VideoPipeline(VideoMonitor):
                     raise Conflict('请先上传视频，或配置默认演示视频')
                 self.selected = self.library.register(self.settings.video_path, '演示录像 · ' + self.settings.video_path.name,
                                                       user_id=user_id)
-            self.library.already_processed(self.selected, user_id)
+            self.library.already_processed(self.selected, user_id, fruit_zone)
+            self.fruit_zone = fruit_zone
             # Preserve legacy path checks without changing Settings for later default runs.
             original = self.settings.video_path
             try:
@@ -84,7 +86,7 @@ class VideoPipeline(VideoMonitor):
         return result
 
     def run(self):
-        cap, process, log = None, None, None
+        cap, process, log, trace = None, None, None, None
         task_id = self.current['task_id']
         output = self.library.jobs / task_id
         output.mkdir(exist_ok=True)
@@ -92,6 +94,11 @@ class VideoPipeline(VideoMonitor):
         try:
             video = dict(self.selected)
             self.library.attach(task_id, video)
+            replay = ZoneReplay(self.fruit_zone) if self.fruit_zone else None
+            if replay:
+                with self.store.tx() as db:
+                    db.execute('UPDATE tasks SET fruit_zone=? WHERE id=?', (json.dumps(self.fruit_zone), task_id))
+            trace = (output / 'detections.jsonl').open('w', encoding='utf-8')
             config_dir = self.settings.data_dir / 'yolo'
             config_dir.mkdir(exist_ok=True)
             os.environ['YOLO_CONFIG_DIR'] = str(config_dir)
@@ -142,6 +149,10 @@ class VideoPipeline(VideoMonitor):
                         detections.append({'species': NAMES.get(name, name), 'class_name': name,
                             'confidence': round(float(box.conf[0]), 4), 'bbox': [int(v) for v in box.xyxy[0].tolist()]})
                 annotated = frame.copy()
+                if replay:
+                    l, t, r, b = replay.zone
+                    cv2.rectangle(annotated, (int(l * width), int(t * height)),
+                                  (int(r * width), int(b * height)), (30, 180, 245), 2)
                 for detection in detections:
                     x1,y1,x2,y2 = detection['bbox']
                     cv2.rectangle(annotated, (x1,y1), (x2,y2), (81,205,160), 2)
@@ -159,17 +170,24 @@ class VideoPipeline(VideoMonitor):
                             'duration': video['duration'], 'at': time.time(), 'detections': detections,
                             'count': len(detections), 'inference_ms': round((time.monotonic()-started)*1000)}
                     self.library.samples(task_id, detections, timestamp, frame_no)
-                    candidates = gate.update(detections, config['consecutive'])
-                    if candidates:
+                    sample = sample_row(frame_no, timestamp, detections, width, height, config)
+                    trace.write(json.dumps(sample, ensure_ascii=False) + '\n')
+                    if replay:
+                        promoted = replay.update(sample)
+                        groups = [(event['species'], [detections[index]]) for index, event in promoted]
+                    else:
+                        groups = list(gate.update(detections, config['consecutive']).items())
+                    if groups:
                         capture = f'{key}.jpg'
                         path = self.settings.data_dir / 'captures' / capture
                         path.write_bytes(jpeg.tobytes())
                         created = False
-                        for species, values in candidates.items():
+                        for species, values in groups:
                             # bbox 与抓拍图同帧成对保存，供 3D 场景裁剪鸟类特写
                             first_bbox = values[0].get('bbox') if values else None
                             _, new = self.store.alarm(task_id, species, len(values), max(d['confidence'] for d in values),
-                                capture, timestamp, frame_no, config['cooldown'], video_clock=True, bbox=first_bbox)
+                                capture, timestamp, frame_no, 0 if replay else config['cooldown'],
+                                video_clock=True, bbox=first_bbox, manual_review=bool(replay))
                             created = created or new
                         if not created:
                             path.unlink(missing_ok=True)
@@ -191,6 +209,10 @@ class VideoPipeline(VideoMonitor):
                     creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
                 if completed.returncode or not result.is_file():
                     raise RuntimeError('结果视频合成失败；已生成片段仍可回看')
+                if replay:
+                    temporary = output / 'zone-report.tmp'
+                    temporary.write_text(json.dumps(replay.report(), ensure_ascii=False), encoding='utf-8')
+                    temporary.replace(output / 'zone-report.json')
                 self.library.progress(task_id, 100 if status == 'ended' else min(99, frame_no/fps/video['duration']*100), True)
             if status in ('ended', 'stopped'):
                 self.last_task = build_task_summary(self.store, task_id, status)
@@ -198,6 +220,8 @@ class VideoPipeline(VideoMonitor):
         except Exception as exc:
             self.set_status('error', f'视频处理失败：{str(exc)[:200]}')
         finally:
+            if trace:
+                trace.close()
             if cap:
                 cap.release()
             if process and process.poll() is None:

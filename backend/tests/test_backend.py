@@ -139,6 +139,16 @@ class StoreTests(unittest.TestCase):
 
 
 class ApiTests(unittest.TestCase):
+    def test_zone_preview_owner_and_invalid_selection(self):
+        with self.app.state.store.tx() as db:
+            db.execute("INSERT INTO videos(id,name,path,user_id) VALUES ('Vprivate','other','unused',2)")
+        self.assertEqual(self.client.get('/api/video-preview/Vprivate').status_code, 401)
+        ticket = self.client.get('/api/state', headers=self.headers).json()['media_ticket']
+        self.assertEqual(self.client.get('/api/video-preview/Vprivate', params={'ticket': ticket}).status_code,404)
+        invalid = self.client.post('/api/monitor/start', headers=self.headers,
+                                   json={'fruit_zone':[.8,.2,.3,.7]})
+        self.assertEqual(invalid.status_code,422)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         settings = Settings(Path(self.tmp.name), Path('missing.pt'), Path('missing.mp4'), 'tester', 'test-password', 'test-secret', worker_enabled=False)

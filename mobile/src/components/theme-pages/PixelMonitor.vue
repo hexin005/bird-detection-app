@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FruitZonePicker from '../FruitZonePicker.vue'
 // 像素果园监控主页 —— 1:1 复刻 docs/ui-y/d-pixel.html(真实数据 + 语义事件)
 // 口径:鸟精灵=事件装饰(不表示在场鸟);HUD 显示当日日期;PIP=最近抓拍(标注时间);
 //       图鉴=最近实际抓拍;无待处理告警时对话框显示"果园平静"且无驱离/忽略按钮。
@@ -82,7 +83,8 @@ const shotUrl = (snap: string) => store.media('captures/' + snap)
     <view class="px-dlg-who mono">{{ latest ? `告警 No.${latest.id.slice(-4)} · ${shortTime(latest.at)}` : '果园观测' }}</view>
     <template v-if="latest">
       <text class="px-dlg-text">野生的<text class="hl">{{ latest.species }} ×{{ latest.count }}</text> 出现在东南果树区!<text class="hl">{{ Math.round(latest.confidence * 100) }}%</text> 置信度 · 已录像。</text>
-      <view class="px-dlg-choices">
+      <FruitZonePicker />
+    <view class="px-dlg-choices">
         <view class="choice go" style="cursor:pointer" @click="requestRepel">▶ {{ modeName }}</view>
         <view class="choice" style="cursor:pointer" @click="requestIgnore">忽略</view>
       </view>

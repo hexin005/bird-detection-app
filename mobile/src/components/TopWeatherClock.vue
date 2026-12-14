@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { forecastBirdRisk } from '../utils/repelAdvisor'
 
 type Place = { name: string; latitude: number; longitude: number; source: 'gps' | 'ip' | 'manual'; savedAt: number }
 type Weather = { temperature: number; code: number }
@@ -60,6 +61,7 @@ function weatherName(code: number): string {
 const weatherText = computed(() => weather.value
   ? `${weatherName(weather.value.code)} ${Math.round(weather.value.temperature)}°C`
   : weatherBusy.value ? '更新中…' : place.value ? '天气暂不可用' : '获取天气')
+const riskForecast = computed(() => forecastBirdRisk(now.value.getHours(), weather.value?.code ?? null))
 
 async function refreshWeather() {
   if (!place.value) return
@@ -173,11 +175,13 @@ onBeforeUnmount(() => {
       <svg width="12" height="14" viewBox="0 0 12 14" fill="none" aria-hidden="true"><path d="M6 13s4.5-4.4 4.5-7.5a4.5 4.5 0 10-9 0C1.5 8.6 6 13 6 13z" stroke="currentColor" stroke-width="1.4"/><circle cx="6" cy="5.5" r="1.5" stroke="currentColor" stroke-width="1.3"/></svg>
       <text class="twc__city">{{ place ? `${place.source === 'ip' ? '约·' : ''}${place.name}` : '地区' }}</text>
       <text class="twc__weather">{{ weatherText }}</text>
+      <text class="twc__risk" :class="'is-' + riskForecast.level" :title="riskForecast.tip">{{ riskForecast.label }}</text>
     </button>
     <text class="twc__time" :aria-label="`当前时间 ${clockText}`">{{ clockText }}</text>
 
     <view v-if="panelOpen" class="twc__panel">
-      <view class="twc__panel-head"><text>天气地区</text><button aria-label="关闭天气地区设置" @click="panelOpen = false">×</button></view>
+      <view class="twc__panel-head"><text>天气与鸟情时段预报</text><button aria-label="关闭天气地区设置" @click="panelOpen = false">×</button></view>
+      <text class="twc__forecast">当前鸟情预报：<b>{{ riskForecast.label }}</b> —— {{ riskForecast.tip }}</text>
       <text class="twc__note">{{ place?.source === 'ip' ? '当前为网络估算地区，可改用设备定位或搜索城市。' : '选择城市后，顶部会显示当地天气。' }}</text>
       <button class="twc__action" :disabled="busy" @click="locatePrecisely">使用当前位置</button>
       <text class="twc__note">定位需授权，坐标会发送给地区与天气服务。</text>
@@ -193,7 +197,10 @@ onBeforeUnmount(() => {
 <style scoped>
 .twc{height:calc(28px + env(safe-area-inset-top));box-sizing:border-box;flex-shrink:0;display:flex;align-items:center;gap:8px;padding:env(safe-area-inset-top) 10px 0;background:var(--surface-card);border-bottom:1px solid var(--line-strong);color:var(--ink-900);position:relative;z-index:30}
 .twc__place{flex:1;min-width:0;display:flex;align-items:center;gap:5px;font-size:10px;font-weight:700;cursor:pointer;overflow:hidden;white-space:nowrap}
-.twc__place svg{flex-shrink:0}.twc__city{flex-shrink:0;max-width:78px;overflow:hidden;text-overflow:ellipsis}.twc__weather{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--ink-600)}
+.twc__place svg{flex-shrink:0}.twc__city{flex-shrink:0;max-width:72px;overflow:hidden;text-overflow:ellipsis}.twc__weather{flex-shrink:0;color:var(--ink-600)}
+.twc__risk{flex-shrink:0;font-size:9px;font-weight:900;padding:1px 5px;border:1px solid var(--ink-900);background:var(--surface-sunken);color:var(--ink-900)}
+.twc__risk.is-high{background:#f5c400;color:#191919}
+.twc__forecast{font-size:10.5px;padding:6px 8px;border:1.5px solid var(--ink-900);background:var(--surface-sunken);line-height:1.45}
 .twc__time{flex-shrink:0;font-family:var(--font-num);font-size:12px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:.5px}
 .twc__panel{position:absolute;top:100%;left:8px;right:8px;padding:12px;background:var(--surface-card);border:2px solid var(--ink-900);box-shadow:4px 4px 0 var(--shadow-ink);display:flex;flex-direction:column;gap:9px;color:var(--ink-900)}
 .twc__panel-head{display:flex;justify-content:space-between;align-items:center;font-size:14px;font-weight:800}.twc__panel-head button{width:22px;height:22px;border:1px solid var(--ink-900);text-align:center;font-size:18px;line-height:18px;cursor:pointer}

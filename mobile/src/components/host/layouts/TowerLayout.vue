@@ -8,9 +8,9 @@ import TowerRecordsPage from '../../theme-pages/TowerRecordsPage.vue'
 
 const host = useHost()
 const tabs = [
-  { id: 'monitor', label: '机坪' },
-  { id: 'alarms', label: '告警板' },
-  { id: 'control', label: '放行' },
+  { id: 'monitor', label: '监控' },
+  { id: 'alarms', label: '告警' },
+  { id: 'control', label: '控制' },
   { id: 'records', label: '记录' },
   { id: 'me', label: '我的' },
 ] as const

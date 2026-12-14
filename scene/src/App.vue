@@ -1,7 +1,8 @@
 <script setup>
 import { computed, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { createOrchardScene } from './lib/renderer.js'
-import { state, connect, disconnect, resume, clearSession, defaultServer } from './lib/data.js'
+import { state, connect, disconnect, resume, clearSession, defaultServer, syncFromSnapshot } from './lib/data.js'
+import DevicePanel from './components/DevicePanel.vue'
 
 /* ---------- 场景 ---------- */
 const canvas = ref(null)
@@ -122,8 +123,9 @@ watch(executing, (now) => { now ? startRepelSound() : stopRepelSound() })
 const crewPhase = ref('patrol')
 const crewExpanded = ref(false)
 const daylightExpanded = ref(false)
-const controlCollapsed = ref(typeof window !== 'undefined' && window.innerWidth <= 640)
-const infoCollapsed = ref(typeof window !== 'undefined' && window.innerWidth <= 640)
+const controlCollapsed = ref(true)
+const infoCollapsed = ref(true)
+const infoSection = ref('devices')
 const crewTasks = computed(() => [
   { key: 'inspect', title: '检查果树', detail: '巡看果树与鸟害位置', enabled: true },
   { key: 'infrared', title: '开启红外驱鸟器', detail: '对准目标鸟类发射红色光束', enabled: effectiveRepelMode.value !== 'acoustic' },
@@ -146,7 +148,7 @@ const crewPhaseLabel = computed(() => {
 /** 当前指令的驱离方式：acoustic / infrared / both */
 const repelMode = computed(() => state.activeCommand?.mode || 'both')
 const acousticDesc = computed(() => {
-  if (!executing.value) return '模拟设备 · 待命'
+  if (!executing.value) return '待命'
   if (repelMode.value === 'infrared') return '待命 · 红外执行中'
   return '正在执行声波驱离'
 })
@@ -265,7 +267,7 @@ function pushStateToScene() {
     }
   }
   handle.setState({
-    running: state.monitorStatus === 'running' || state.monitorStatus === 'starting',
+    running: state.connected && state.monitorStatus === 'running',
     detections: state.detections,
     alarms: state.alarms.filter((a) => a.status === 'new'),
     executing: executing.value,
@@ -430,6 +432,7 @@ watch(
 watch(
   () => [
     state.monitorStatus,
+    state.connected,
     state.detections.length,
     state.alarms.length,
     state.activeCommand && state.activeCommand.id,
@@ -489,16 +492,8 @@ onMounted(() => {
     fetch(`${savedServer}/api/state`, { headers: { Authorization: 'Bearer ' + savedToken } })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (data) {
-          state.snapshot = data
-          state.monitorStatus = data.monitor?.status || 'idle'
-          state.detections = data.monitor?.frame?.detections || []
-          state.alarms = data.alarms || []
-          state.commands = data.commands || []
-          state.counts = data.counts || state.counts
-          state.scenario = data.settings?.scenario || 'normal'
-          state.activeCommand = state.commands.find((c) => c.status === 'pending' || c.status === 'running') || null
-          state.lastTask = data.last_task ?? null // 立即触发汇总出鸟,不等 WS 首帧
+        if (data && state.token === savedToken && state.server === savedServer) {
+          syncFromSnapshot(data)
           pushStateToScene()
         }
       })
@@ -544,9 +539,69 @@ async function doLogin() {
 }
 
 function resetView() {
+  if (cinemaOn.value) toggleCinema()
   focusTarget.value = ''
   if (handle) handle.resetView()
 }
+
+function viewFromOrchard() {
+  if (cinemaOn.value) toggleCinema()
+  focusTarget.value = ''
+  handle?.viewFromOrchard()
+}
+
+function locateDevice(id) {
+  if (!handle) return
+  if (cinemaOn.value) toggleCinema()
+  focusTarget.value = ''
+  handle.focusDevice(id)
+  if (window.innerWidth <= 640) infoCollapsed.value = true
+}
+
+/* ---------- 影院模式:一镜到底流程长镜头 + 移轴微缩摄影 ---------- */
+const cinemaOn = ref(false)
+const cinemaU = ref(0)
+const cinemaDuration = ref(36)
+let cinemaTimer = null
+function stopCinemaPoll() { if (cinemaTimer) { clearInterval(cinemaTimer); cinemaTimer = null } }
+function pollCinema() {
+  if (!handle) return
+  const s = handle.cinemaState()
+  cinemaU.value = s.u
+  if (s.duration) cinemaDuration.value = s.duration
+  // 播放结束但未到落幅 → 用户拖拽接管,自动退出影院 UI
+  if (!s.playing && cinemaOn.value && s.u < 1) {
+    cinemaOn.value = false
+    stopCinemaPoll()
+  }
+}
+function startCinemaPoll() { stopCinemaPoll(); cinemaTimer = setInterval(pollCinema, 100) }
+function toggleCinema() {
+  if (!handle) return
+  if (cinemaOn.value) {
+    handle.stopCinema()
+    cinemaOn.value = false
+    stopCinemaPoll()
+  } else {
+    handle.playCinema()
+    cinemaOn.value = true
+    cinemaU.value = 0
+    startCinemaPoll()
+  }
+}
+function replayCinema() {
+  if (!handle) return
+  handle.playCinema()
+  cinemaOn.value = true
+  cinemaU.value = 0
+  startCinemaPoll()
+}
+function scrubCinemaTo(u) {
+  if (!handle) return
+  handle.scrubCinema(u)
+  cinemaU.value = u
+}
+onBeforeUnmount(() => stopCinemaPoll())
 
 /* ---------- 声波驱离 ---------- */
 const repelling = ref(false)
@@ -647,10 +702,9 @@ function setDaylightMode(m) {
   daylightMode.value = m
   applyDaylight()
 }
-function onDaylightSlide(event) {
-  daylightMode.value = 'manual'
-  daylightHour.value = Number(event.target.value)
-  applyDaylight()
+function setManualDaylight(hour) {
+  daylightHour.value = hour
+  setDaylightMode('manual')
 }
 watch(ready, r => {
   if (r) {
@@ -908,13 +962,18 @@ onBeforeUnmount(() => {
             <button class="crew-card__toggle" :aria-expanded="daylightExpanded" @click="daylightExpanded = !daylightExpanded">{{ daylightExpanded ? '收起' : '展开' }}</button>
           </div>
           <template v-if="daylightExpanded">
+          <div class="daylight-switch" role="group" aria-label="场景视角">
+            <button @click="resetView">农场全景</button>
+            <button @click="viewFromOrchard">园内视角</button>
+          </div>
           <div class="daylight-switch">
             <button :class="{ 'is-active': daylightMode === 'real' }" @click="setDaylightMode('real')">实时</button>
             <button :class="{ 'is-active': daylightMode === 'manual' }" @click="setDaylightMode('manual')">手动</button>
+            <button @click="setManualDaylight(16.75)">秋日下午</button>
           </div>
           <input class="daylight-slider" aria-label="场景光照时间" type="range" min="0" max="24" step="0.25"
             :value="daylightMode === 'manual' ? daylightHour : realHour"
-            :disabled="daylightMode === 'real'" @input="onDaylightSlide" />
+            :disabled="daylightMode === 'real'" @input="setManualDaylight(Number($event.target.value))" />
           <div class="daylight-scale"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div>
           <div class="daylight-readout mono">{{ daylightName }}</div>
           <div class="daylight-hint">拖动滑杆预览晨昏与夜间光照</div>
@@ -933,12 +992,16 @@ onBeforeUnmount(() => {
       <div class="hud-panel__scroll">
       <div class="hud-panel__head">
         <div class="hud-panel__title">
-          <span class="hud-panel__no">02</span>
-          <div><strong>果园运行数据</strong><span class="mono">ORCHARD OPS · {{ alarmActive ? '待处理告警' : '运行正常' }}</span></div>
+          <div><strong>监测看板</strong><span>{{ !state.connected ? '等待连接' : alarmActive ? '有待处理告警' : monitorLabel }}</span></div>
         </div>
         <button class="hud-panel__toggle" :aria-expanded="!infoCollapsed" @click="togglePanel('info')">{{ infoCollapsed ? '展开' : '收起' }}</button>
       </div>
       <template v-if="!infoCollapsed">
+        <div class="monitor-switch" role="group" aria-label="看板内容">
+          <button :aria-pressed="infoSection === 'devices'" @click="infoSection = 'devices'">设备监测</button>
+          <button :aria-pressed="infoSection === 'records'" @click="infoSection = 'records'">检测记录</button>
+        </div>
+        <DevicePanel v-if="infoSection === 'devices' && state.token" :key="[state.server,state.token,state.snapshot?.monitor?.task_id].join('|')" :acoustic="acousticDesc" :infrared="irDesc" @locate="locateDevice" />
         <div class="hud-card">
           <div class="hud-card__title" data-en="OVERVIEW">果园概览</div>
           <div class="hud-stats">
@@ -957,7 +1020,7 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- 本次检测:一检一记汇总(时间 + 物种×峰值),与 H5 记录页同口径 -->
-        <div v-if="taskSummary" class="hud-card">
+        <div v-if="infoSection === 'records' && taskSummary" class="hud-card">
           <div class="hud-card__title" data-en="TASK">本次检测 · {{ timeText(taskSummary.at) }}</div>
           <p class="detection-count">共 {{ taskSummary.total }} 只 · {{ taskSummary.species.length }} 种<template v-if="birdCount"> · 场景复现 {{ birdCount }} 只</template></p>
           <div v-for="s in taskSummary.species" :key="s.species" class="hud-detect">
@@ -970,7 +1033,7 @@ onBeforeUnmount(() => {
           <div class="hud-empty">逐帧明细与结果回放在 H5「检测记录」内查看</div>
         </div>
 
-        <div class="hud-card">
+        <div v-if="infoSection === 'records'" class="hud-card">
           <div class="hud-card__title" data-en="DETECT">最近检测 · 位置示意</div>
           <p class="detection-count">最新帧检出 {{ detectedCount }} 只 · 场景示意 {{ birdCount }} 只</p>
           <template v-if="recentAlarms.length">
@@ -988,11 +1051,6 @@ onBeforeUnmount(() => {
           </figure>
         </div>
 
-        <div class="hud-card">
-          <div class="hud-card__title" data-en="DEVICES">模拟设备</div>
-          <div class="hud-device"><div class="hud-device__wrap"><template v-if="executing && repelMode !== 'infrared'"><i class="hud-ring" /><i class="hud-ring" /><i class="hud-ring" /></template><div class="hud-device__icon">◉</div></div><div class="hud-device__body"><span class="hud-device__name">声学驱鸟器 01</span><span class="hud-device__desc">{{ acousticDesc }}</span></div><span class="hud-pill" :class="{ 'is-off': offline }"><i class="hud-pill__dot" />{{ offline ? '离线' : '在线' }}</span></div>
-          <div class="hud-device" style="margin-top: 8px;"><div class="hud-device__wrap"><i v-if="executing && repelMode !== 'acoustic'" class="hud-irpulse" /><div class="hud-device__icon is-ir">◎</div></div><div class="hud-device__body"><span class="hud-device__name">红外驱鸟器 02</span><span class="hud-device__desc">{{ irDesc }}</span></div><span class="hud-pill" :class="{ 'is-off': offline }"><i class="hud-pill__dot" />{{ offline ? '离线' : '在线' }}</span></div>
-        </div>
       </template>
       </div>
     </aside>
@@ -1018,9 +1076,19 @@ onBeforeUnmount(() => {
       </div>
       <div style="display: flex; align-items: center; gap: 12px; pointer-events: auto">
         <div v-if="repelMsg" class="repel-msg" :class="{ 'is-warn': repelFail }">{{ repelMsg }}</div>
+        <button class="hud-action" :class="{ 'is-cinema': cinemaOn }" @click="toggleCinema">{{ cinemaOn ? '退出影院' : '影院模式' }}</button>
         <button class="hud-action" @click="toggleRotate">{{ autoRotate ? '停止环绕' : '自动环绕' }}</button>
         <button class="hud-action" @click="resetView">重置视角</button>
       </div>
+    </div>
+
+    <!-- 影院:上下黑边(letterbox) + 进度 scrubber -->
+    <div v-if="cinemaOn" class="cinema-bars" aria-hidden="true"><i class="cinema-bars__top" /><i class="cinema-bars__bottom" /></div>
+    <div v-if="cinemaOn" class="cinema-bar">
+      <button class="cinema-bar__btn" @click="toggleCinema">■ 退出</button>
+      <input class="cinema-bar__scrub" type="range" min="0" max="1" step="0.001" :value="cinemaU" @input="scrubCinemaTo(Number($event.target.value))" />
+      <span class="cinema-bar__time mono">{{ (cinemaU * cinemaDuration).toFixed(1) }}s / {{ cinemaDuration }}s</span>
+      <button class="cinema-bar__btn" @click="replayCinema">⟲ 重播</button>
     </div>
 
     <div class="hud-note-abs">空间位置与鸟群动画为示意 · 驱离效果以监控复核为准</div>
@@ -1181,6 +1249,32 @@ onBeforeUnmount(() => {
   box-shadow: 0 6px 18px rgba(18, 184, 151, 0.2);
 }
 
+/* ---------- 影院模式:上下黑边 + 底部 scrubber ---------- */
+.hud-action.is-cinema { background: #d3e856; color: #0b1a17; border-color: #d3e856; font-weight: 600; }
+.cinema-bars { position: absolute; inset: 0; pointer-events: none; z-index: 55; }
+.cinema-bars__top, .cinema-bars__bottom {
+  position: absolute; left: 0; right: 0; height: 8vh; background: #000;
+  animation: cinemaBarIn 0.6s cubic-bezier(.22,.61,.36,1) both;
+}
+.cinema-bars__top { top: 0; }
+.cinema-bars__bottom { bottom: 0; animation-name: cinemaBarInB; }
+@keyframes cinemaBarIn { from { transform: translateY(-100%); } to { transform: translateY(0); } }
+@keyframes cinemaBarInB { from { transform: translateY(100%); } to { transform: translateY(0); } }
+.cinema-bar {
+  position: absolute; left: 50%; bottom: calc(8vh + 14px); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; z-index: 60;
+  padding: 8px 12px; min-width: 320px;
+  background: rgba(6, 18, 17, 0.9); border: 1px solid rgba(211, 232, 86, 0.45);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+.cinema-bar__btn {
+  background: transparent; border: 1px solid rgba(211, 232, 86, 0.5); color: #d3e856;
+  font-size: 11px; padding: 4px 8px; cursor: pointer; letter-spacing: 1px;
+}
+.cinema-bar__btn:hover { background: rgba(211, 232, 86, 0.14); }
+.cinema-bar__scrub { flex: 1; accent-color: #d3e856; height: 3px; cursor: pointer; }
+.cinema-bar__time { font-size: 10px; color: var(--hud-cyan-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
 /* 声波驱离主按钮：充能式渐变 + 扫光（扫光规则见 .hud-control-submit） */
 .hud-action--repel {
   background: linear-gradient(115deg, #24b69b, #237e85);
@@ -1224,7 +1318,14 @@ onBeforeUnmount(() => {
 }
 .hud-panel__scroll::-webkit-scrollbar { display: none; }
 .hud-panel--control { left: 24px; right: auto; }
-.hud-panel--info { width: 248px; left: auto; right: 24px; }
+.hud-panel--info { width: clamp(262px, 23vw, 324px); left: auto; right: 24px; }
+.hud-panel--info:not(.is-collapsed) .hud-panel__scroll {
+  background: rgba(17, 35, 29, .96);
+  border-radius: 6px;
+}
+.monitor-switch { display:flex; gap:12px; margin:0 14px; border-bottom:1px solid #496053; }
+.monitor-switch button { min-height:36px; padding:0 2px; border:0; border-bottom:2px solid transparent; background:none; color:#aac0b6; font:inherit; font-size:13px; cursor:pointer; }
+.monitor-switch button[aria-pressed="true"] { color:#ecf5bd; border-bottom-color:#d3e856; font-weight:650; }
 .hud-panel.is-collapsed { width: auto; max-height: none; overflow: visible; }
 .hud-panel.is-collapsed .hud-panel__scroll { max-height: none; overflow: visible; gap: 0; }
 

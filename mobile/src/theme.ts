@@ -5,8 +5,8 @@ export type ThemeId = 'b1bit' | 'tower' | 'signal' | 'pixel'
 export interface ThemeMeta { id: ThemeId; label: string; tag: string; desc: string }
 
 export const THEMES: ThemeMeta[] = [
-  { id: 'b1bit', label: 'B · 果园守护 1.0', tag: '1-BIT', desc: '1984 首代 Macintosh — 纯黑白 1-bit、条纹窗口、硬偏移阴影。' },
-  { id: 'signal', label: 'C · 鸟情信号站', tag: 'SIGNAL', desc: '公共预警信号台 — 信号牌按待处理等级升降，跑马灯播报。监控主页已复刻。' },
+  { id: 'signal', label: '鸟情信号站（主推）', tag: 'SIGNAL', desc: '公共预警信号台 — 观测视窗置顶、挂牌告警墙、升降控制台与统计板全套联动。' },
+  { id: 'b1bit', label: '果园守护 1.0（经典）', tag: '1-BIT', desc: '1984 首代 Macintosh — 纯黑白 1-bit、条纹窗口、硬偏移阴影。' },
 ]
 
 const GLOBAL_KEY = 'bird-theme'

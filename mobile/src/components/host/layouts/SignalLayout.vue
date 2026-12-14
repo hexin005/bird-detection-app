@@ -9,9 +9,9 @@ import SpeciesGuide from '../pages/SpeciesGuide.vue'
 
 const host = useHost()
 const tabs = [
-  { id: 'monitor', label: '信号台' },
+  { id: 'monitor', label: '监控' },
   { id: 'alarms', label: '告警' },
-  { id: 'control', label: '升降' },
+  { id: 'control', label: '控制' },
   { id: 'records', label: '记录' },
   { id: 'me', label: '我的' },
 ] as const

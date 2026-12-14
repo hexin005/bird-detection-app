@@ -4,12 +4,14 @@
 import { computed, ref, watch } from 'vue'
 import { useHost, clock, modeCn, names } from './hostContext'
 import VideoPlayer from '../VideoPlayer.vue'
+import ZoneReportView from '../ZoneReportView.vue'
 import type { LibraryDetail, LibraryItem } from '../../types'
 
 const host = useHost()
 const props = defineProps<{ initialTask?: string; nonce?: number }>()
 
 const items = ref<LibraryItem[]>([])
+const seek = ref(0)
 const expanded = ref(''), detail = ref<LibraryDetail | null>(null)
 const loading = ref(false), loadingDetail = ref(false), error = ref(''), detailError = ref('')
 const more = ref(false)
@@ -73,6 +75,7 @@ async function expandTask(id: string) {
 async function toggle(item: LibraryItem) {
   if (expanded.value === item.id) { expanded.value = ''; detail.value = null; detailError.value = ''; return }
   expanded.value = item.id; detail.value = null; detailError.value = ''
+  seek.value = 0
   loadingDetail.value = true
   try { detail.value = await host.store.request<LibraryDetail>('/library/' + item.id) }
   catch (e) { detailError.value = (e as Error).message } // 旧任务无档案:detail() 报"旧版本记录仅保留抓拍"
@@ -114,10 +117,11 @@ watch(() => [host.page, props.nonce ?? -2] as const, ([p, nonce]) => {
       <view v-if="expanded === item.id" class="dr-detail" @click.stop>
         <view v-if="loadingDetail" class="dr-note">正在加载本场详情…</view>
         <template v-else-if="detail">
-          <VideoPlayer v-if="detail.result_ready" :path="`media/${detail.id}/result.mp4`" class="dr-player"/>
+          <VideoPlayer v-if="detail.result_ready" :path="`media/${detail.id}/result.mp4`" :seek="seek" class="dr-player"/>
           <VideoPlayer v-else-if="detail.stream_ready" :path="`media/${detail.id}/index.m3u8`" class="dr-player"/>
           <view v-else class="dr-note">{{ detail.message }}；当前没有可播放的结果视频。</view>
           <text class="dr-detail__label">本场处置线</text>
+          <ZoneReportView v-if="detail.zone_report" :report="detail.zone_report" @seek="seek = $event" />
           <view v-for="a in detail.alarms" :key="a.id" class="dr-line">
             <text class="dr-line__t">{{ clock(a.at) }}</text>
             <view class="dr-line__body">

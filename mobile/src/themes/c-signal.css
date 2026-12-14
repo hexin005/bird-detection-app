@@ -57,8 +57,6 @@
 [data-theme="signal"] .qh-menubar { background:#191919; color:#f2f1ea; }
 [data-theme="signal"] .qh-menubar__item { color:#9a9a92; }
 [data-theme="signal"] .qh-menubar__right .time { color:#f2f1ea; }
-/* 只移动助手悬浮按钮，不影响主题容器和手机壳的位置 */
-[data-theme="signal"] .as-tab { top:calc(var(--statusbar-height) + 330px); }
 /* 分段/选项选中 = 红色挂牌 */
 [data-theme="signal"] .qh-seg__item.is-active { background:#d3212c; }
 [data-theme="signal"] .qh-duropt.is-selected { background:#d3212c; border-color:#d3212c; }

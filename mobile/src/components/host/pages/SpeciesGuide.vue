@@ -8,6 +8,7 @@ import { computed, ref, watch } from 'vue'
 import { useHost } from '../hostContext'
 import { useOrchard } from '../../../store'
 import { SPECIES_GUIDE, LEVEL_META, type GuideLevel } from '../../../data/speciesGuide'
+import SpeciesDetailSheet from '../SpeciesDetailSheet.vue'
 import type { KnowledgeSource, SpeciesKnowledge } from '../../../types'
 
 const host = useHost()
@@ -70,7 +71,6 @@ const displayGroups = computed(() => queryTrimmed.value
   : grouped.value)
 const openInfo = computed(() => items.value.find(s => s.name === openName.value) || null)
 const recordsReady = computed(() => source.value === 'api')
-const hasRecords = (s: SpeciesKnowledge) => s.records.total > 0 || s.records.videos > 0
 
 const hasCustom = (s: SpeciesKnowledge) => customImages.value.includes(s.name) && !customFailed.value[s.name]
 const coverOf = (s: SpeciesKnowledge) => hasCustom(s) ? store.media('species-images/' + encodeURIComponent(s.name))
@@ -80,23 +80,6 @@ function imageFailed(s: SpeciesKnowledge) {
   if (hasCustom(s)) customFailed.value = { ...customFailed.value, [s.name]: true }
   else captureFailed.value = { ...captureFailed.value, [s.name]: true }
 }
-function previewCover(s: SpeciesKnowledge) {
-  const url = coverOf(s)
-  if (url) uni.previewImage({ urls: [url], current: url })
-}
-
-function ago(ts: number | null): string {
-  if (!ts) return '—'
-  const diff = Date.now() / 1000 - ts
-  if (diff < 60) return '刚刚'
-  if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`
-  if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`
-  if (diff < 30 * 86400) return `${Math.floor(diff / 86400)} 天前`
-  return new Date(ts * 1000).toLocaleDateString('zh-CN')
-}
-const maxBucket = computed(() => Math.max(1, ...(openInfo.value?.records.hour_buckets || [0])))
-const barHeight = (n: number) => `${Math.round((n / maxBucket.value) * 100)}%`
-const percent = (v: number | null) => v ? Math.round(v * 100) + '%' : '—'
 
 function viewAlarms(s: SpeciesKnowledge) {
   openName.value = ''
@@ -151,73 +134,16 @@ function viewAlarms(s: SpeciesKnowledge) {
 
   <text class="sg-note">分级与介绍为科普参考 · 封面优先使用自选照片，未设置时使用告警抓拍</text>
 
-  <!-- 详情弹层 -->
-  <view v-if="openInfo" class="qh-mask qh-mask--bottom is-open" @click.self="openName = ''">
-    <scroll-view scroll-y class="qh-sheet">
-      <view class="qh-sheet__grab"/>
-      <view class="qh-sheet__titlerow">
-        <view style="min-width:0">
-          <text class="qh-sheet__title">{{ openInfo.name }} · {{ openInfo.en }}</text>
-          <text style="display:block;font-size:var(--text-xs);color:var(--ink-400);margin-top:3px">{{ LEVEL_META[openInfo.level].label }}</text>
-        </view>
-        <view class="qh-iconbtn--sm" @click="openName = ''"><svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></view>
-      </view>
-
-      <view class="sg-big" :class="{ 'sg-big--empty': !coverOf(openInfo) }" @click="previewCover(openInfo)">
-        <image v-if="coverOf(openInfo)" class="sg-big__img" :src="coverOf(openInfo)" mode="aspectFill" @error="imageFailed(openInfo)"/>
-        <svg v-else width="96" height="96" viewBox="0 0 52 52" class="sg-bird"><path d="M14 38 C11 24 22 17 30 19 C32 11 42 9 46 13 L52 15 46 19 C48 28 42 37 31 38 L22 43 24 37 Z"/><circle cx="38" cy="15" r="1.6" fill="#111"/></svg>
-        <text v-if="coverOf(openInfo)" class="sg-big__cap">{{ coverLabel(openInfo) }} · 点击查看大图</text>
-      </view>
-
-      <view class="sg-badges">
-        <text class="sg-badge" :class="'sg-badge--' + openInfo.level">{{ LEVEL_META[openInfo.level].label }}</text>
-        <text v-if="openInfo.domestic_protection" class="sg-badge sg-badge--law">{{ openInfo.domestic_protection }}</text>
-        <text v-if="openInfo.iucn_status" class="sg-badge sg-badge--law">IUCN {{ openInfo.iucn_status }}</text>
-      </view>
-
-      <view class="sg-profile">
-        <view class="sg-profile__item"><text class="sg-profile__k">学名</text><text class="sg-profile__v sg-profile__v--italic">{{ openInfo.scientific_name || '—' }}</text></view>
-        <view class="sg-profile__item"><text class="sg-profile__k">科属</text><text class="sg-profile__v">{{ openInfo.family || '—' }}</text></view>
-        <view class="sg-profile__item"><text class="sg-profile__k">食性</text><text class="sg-profile__v">{{ openInfo.diet || '—' }}</text></view>
-        <view class="sg-profile__item"><text class="sg-profile__k">活动时段</text><text class="sg-profile__v">{{ openInfo.hours }}</text></view>
-      </view>
-
-      <!-- 本园记录:统计不可用时明确说明,不渲染成 0 -->
-      <view class="sg-rec" :class="{ 'sg-rec--empty': !recordsReady || !hasRecords(openInfo) }">
-        <text class="sg-sec__h">本园记录</text>
-        <text v-if="!recordsReady" class="sg-rec__na">本园记录暂不可用（服务未连接）</text>
-        <text v-else-if="!hasRecords(openInfo)" class="sg-rec__na">暂无本园记录</text>
-        <template v-else>
-          <view class="sg-rec__stats">
-            <view class="sg-rec__stat"><text class="sg-rec__n">{{ openInfo.records.total }}</text><text class="sg-rec__k">累计告警</text></view>
-            <view class="sg-rec__stat"><text class="sg-rec__n">{{ openInfo.records.pending }}</text><text class="sg-rec__k">待处理</text></view>
-            <view class="sg-rec__stat"><text class="sg-rec__n">{{ openInfo.records.videos }}</text><text class="sg-rec__k">档案视频</text></view>
-            <view class="sg-rec__stat"><text class="sg-rec__n">{{ openInfo.records.peak_count }}</text><text class="sg-rec__k">单帧峰值</text></view>
-          </view>
-          <view class="sg-rec__row"><text class="sg-rec__label">最近出现</text><text class="sg-rec__value">{{ ago(openInfo.records.last_seen) }}</text></view>
-          <view class="sg-rec__row"><text class="sg-rec__label">最佳置信度</text><text class="sg-rec__value">{{ percent(openInfo.records.best_confidence) }}</text></view>
-          <text class="sg-rec__hist-h">活动时段分布 · 历史告警按小时聚合</text>
-          <view class="sg-bars">
-            <view v-for="(n, h) in openInfo.records.hour_buckets" :key="h" class="sg-bars__col">
-              <view class="sg-bars__bar" :style="{ height: barHeight(n) }"/>
-            </view>
-          </view>
-          <view class="sg-bars__axis"><text>0时</text><text>6时</text><text>12时</text><text>18时</text><text>23时</text></view>
-        </template>
-      </view>
-
-      <view class="sg-sec"><text class="sg-sec__h">对果园的影响</text><text class="sg-sec__p">{{ openInfo.harm }}</text></view>
-      <view class="sg-sec"><text class="sg-sec__h">识别特征</text><text class="sg-sec__p">{{ openInfo.traits }}</text></view>
-      <view v-if="openInfo.voice" class="sg-sec"><text class="sg-sec__h">鸣声特点</text><text class="sg-sec__p">{{ openInfo.voice }}</text></view>
-      <view v-if="openInfo.ecology" class="sg-sec"><text class="sg-sec__h">生态价值</text><text class="sg-sec__p">{{ openInfo.ecology }}</text></view>
-      <view class="sg-sec"><text class="sg-sec__h">本园应对</text><text class="sg-sec__p">{{ openInfo.advice }}</text></view>
-
-      <view class="sg-sheetfoot">
-        <text class="sg-sheetfoot__his">{{ recordsReady ? `本园历史告警 ${openInfo.records.total} 条` : '本园历史告警暂不可用' }}</text>
-        <view class="sg-sheetfoot__btn" @click="viewAlarms(openInfo)">查看该鸟告警</view>
-      </view>
-    </scroll-view>
-  </view>
+  <!-- 详情弹层(与数据分析页共用) -->
+  <SpeciesDetailSheet
+    :species="openInfo"
+    :records-ready="recordsReady"
+    :cover-url="openInfo ? coverOf(openInfo) : ''"
+    :cover-label="openInfo ? coverLabel(openInfo) : ''"
+    @close="openName = ''"
+    @image-error="imageFailed"
+    @view-alarms="viewAlarms"
+  />
 </template>
 
 <style scoped>

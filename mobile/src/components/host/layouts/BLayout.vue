@@ -17,10 +17,7 @@ const host = useHost()
       <view class="qh-menubar">
         <svg width="16" height="13" viewBox="0 0 16 13" fill="none"><path d="M2 11V6L6 2h6l2 3v6h-3V8H5v3z" fill="currentColor"/><rect x="6" y="4" width="2" height="2" style="fill:var(--surface-card)"/></svg>
         <text class="qh-menubar__ttl">果园守护</text>
-        <text class="qh-menubar__item">文件</text>
-        <text class="qh-menubar__item">监测</text>
-        <text class="qh-menubar__item">告警</text>
-        <text class="qh-menubar__item">特效</text>
+        <text class="qh-menubar__item">东区 · 01 号监控点</text>
         <view class="qh-menubar__right"></view>
       </view>
     </view>
@@ -35,10 +32,7 @@ const host = useHost()
       <view class="qh-menubar">
         <svg width="16" height="13" viewBox="0 0 16 13" fill="none"><path d="M2 11V6L6 2h6l2 3v6h-3V8H5v3z" fill="currentColor"/><rect x="6" y="4" width="2" height="2" style="fill:var(--surface-card)"/></svg>
         <text class="qh-menubar__ttl">果园守护</text>
-        <text class="qh-menubar__item">文件</text>
-        <text class="qh-menubar__item">监测</text>
-        <text class="qh-menubar__item">告警</text>
-        <text class="qh-menubar__item">特效</text>
+        <text class="qh-menubar__item">告警分诊 · 人工确认</text>
         <view class="qh-menubar__right"></view>
       </view>
     </view>
@@ -51,10 +45,7 @@ const host = useHost()
       <view class="qh-menubar">
         <svg width="16" height="13" viewBox="0 0 16 13" fill="none"><path d="M2 11V6L6 2h6l2 3v6h-3V8H5v3z" fill="currentColor"/><rect x="6" y="4" width="2" height="2" style="fill:var(--surface-card)"/></svg>
         <text class="qh-menubar__ttl">果园守护</text>
-        <text class="qh-menubar__item">文件</text>
-        <text class="qh-menubar__item">监测</text>
-        <text class="qh-menubar__item">告警</text>
-        <text class="qh-menubar__item">特效</text>
+        <text class="qh-menubar__item">驱离控制 · 自动策略</text>
         <view class="qh-menubar__right"></view>
       </view>
     </view>
@@ -67,10 +58,7 @@ const host = useHost()
       <view class="qh-menubar">
         <svg width="16" height="13" viewBox="0 0 16 13" fill="none"><path d="M2 11V6L6 2h6l2 3v6h-3V8H5v3z" fill="currentColor"/><rect x="6" y="4" width="2" height="2" style="fill:var(--surface-card)"/></svg>
         <text class="qh-menubar__ttl">果园守护</text>
-        <text class="qh-menubar__item">文件</text>
-        <text class="qh-menubar__item">监测</text>
-        <text class="qh-menubar__item">告警</text>
-        <text class="qh-menubar__item">特效</text>
+        <text class="qh-menubar__item">观测档案 · 巡逻日志</text>
         <view class="qh-menubar__right"></view>
       </view>
     </view>

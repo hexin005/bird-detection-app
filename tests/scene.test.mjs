@@ -1,6 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createGround, createTree, mulberry32 } from '../scene/src/lib/orchard.js'
+import { createCamera, createGround, createTree, mulberry32 } from '../scene/src/lib/orchard.js'
+
+test('camera carries the status light on the moving head without a projected volume', () => {
+  const camera = createCamera()
+  const { head, led } = camera.userData
+  assert.equal(head.parent, camera)
+  assert.equal(led.parent, head)
+  camera.traverse(node => assert.notEqual(node.geometry?.type, 'ConeGeometry'))
+})
 function fingerprint(object) {
   const entries = []
   object.traverse(node => {
@@ -17,7 +25,8 @@ test('procedural geometry is deterministic and finite', () => {
       if (node.geometry) assert.ok(Array.from(node.geometry.attributes.position.array).every(Number.isFinite))
       if (node.isInstancedMesh) {
         assert.ok(Array.from(node.instanceMatrix.array).every(Number.isFinite))
-        assert.ok(node.count > 0 && node.count <= 200)
+        assert.ok(node.count > 0 && node.count <= node.instanceMatrix.count)
+        assert.ok(node.count <= (node.parent.name === 'valley-woodland' ? 900 : 200))
       }
     })
   }
@@ -35,4 +44,33 @@ test('botanical resources are shared, then renewed after disposal', () => {
   assert.notEqual(next.children[0].material, oldMaterial)
   assert.notEqual(next.children[0].material.map, oldTexture)
   assert.deepEqual(fingerprint(first), fingerprint(next))
+})
+
+test('landscape joins the existing field at every edge vertex and keeps the pond beyond it', () => {
+  const farm = createGround(mulberry32(42))
+  const ground = farm.children.find(child => child.geometry?.type === 'PlaneGeometry')
+  const halfWidth = ground.geometry.parameters.width / 2
+  const border = new Map()
+  const groundPos = ground.geometry.attributes.position
+  for (let i = 0; i < groundPos.count; i++) {
+    const x = groundPos.getX(i), z = -groundPos.getY(i)
+    if (Math.max(Math.abs(x), Math.abs(z)) === halfWidth) border.set([x, z].join(), groundPos.getZ(i))
+  }
+  const valley = farm.getObjectByName('valley').geometry
+  const positions = valley.attributes.position
+  for (let i = 0; i < positions.count; i++) {
+    const x = positions.getX(i), z = positions.getZ(i)
+    const distance = Math.max(Math.abs(x), Math.abs(z))
+    assert.ok(distance >= halfWidth)
+    if (distance === halfWidth) {
+      const key = [x, z].join()
+      assert.equal(positions.getY(i), border.get(key))
+      border.delete(key)
+    }
+    assert.ok(valley.attributes.normal.getY(i) > 0)
+  }
+  assert.equal(border.size, 0)
+  const pond = farm.getObjectByName('irrigation-pond')
+  pond.geometry.computeBoundingBox()
+  assert.ok(pond.position.x + pond.geometry.boundingBox.max.x < -halfWidth)
 })

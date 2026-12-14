@@ -3,8 +3,9 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { useOrchard } from '../store'
 import { useHost } from './host/hostContext'
 import OdometerNum from './host/OdometerNum.vue'
+import SpeciesDetailSheet from './host/SpeciesDetailSheet.vue'
 import { SPECIES_GUIDE } from '../data/speciesGuide'
-import type { Stats } from '../types'
+import type { KnowledgeSource, SpeciesKnowledge, Stats } from '../types'
 
 const store = useOrchard()
 const host = useHost()
@@ -20,6 +21,64 @@ const selectedHour = ref(-1)
 const selectedSlice = ref<string | null>(null)
 const hoverSlice = ref<string | null>(null)
 const animate = ref(false)
+/* 鸟类详情原位弹层:点击条形图留在数据分析页查看该鸟档案,关闭后继续浏览统计 */
+const detailName = ref('')
+const knowledgeItems = ref<SpeciesKnowledge[]>([])
+const guideImages = ref<string[]>([])
+const knowledgeSource = ref<KnowledgeSource>('loading')
+const customFailed = ref<Record<string, boolean>>({})
+const captureFailed = ref<Record<string, boolean>>({})
+
+let knowledgeVersion = 0
+async function loadKnowledge() {
+  const seq = ++knowledgeVersion
+  knowledgeSource.value = 'loading'
+  customFailed.value = {}
+  captureFailed.value = {}
+  try {
+    const data = await store.request<{ items: SpeciesKnowledge[]; guide_images: string[] }>('/knowledge')
+    if (seq !== knowledgeVersion) return
+    knowledgeItems.value = data.items
+    guideImages.value = data.guide_images || []
+    knowledgeSource.value = 'api'
+  } catch {
+    if (seq !== knowledgeVersion) return
+    knowledgeItems.value = []
+    guideImages.value = []
+    knowledgeSource.value = 'fallback'
+  }
+}
+
+const detailSpecies = computed<SpeciesKnowledge | null>(() => {
+  if (!detailName.value) return null
+  const fromApi = knowledgeItems.value.find(item => item.name === detailName.value)
+  if (fromApi) return fromApi
+  const base = SPECIES_GUIDE.find(item => item.name === detailName.value)
+  if (!base) return null
+  return {
+    name: base.name, en: base.en, scientific_name: null, family: null,
+    domestic_protection: '国家“三有”保护动物', iucn_status: null, level: base.level,
+    desc: base.desc, harm: base.harm, traits: base.traits, hours: base.hours, advice: base.advice,
+    voice: null, diet: null, ecology: null,
+    records: { total: 0, pending: 0, last_seen: null, cover: null, best_confidence: null, videos: 0, peak_count: 0, first_seen: null, hour_buckets: Array(24).fill(0) },
+  }
+})
+const detailHasCustom = computed(() => !!detailSpecies.value && guideImages.value.includes(detailSpecies.value.name) && !customFailed.value[detailSpecies.value.name])
+const detailCoverUrl = computed(() => {
+  const s = detailSpecies.value
+  if (!s) return ''
+  if (detailHasCustom.value) return store.media('species-images/' + encodeURIComponent(s.name))
+  return s.records.cover && !captureFailed.value[s.name] ? store.media('captures/' + s.records.cover) : ''
+})
+const detailCoverLabel = computed(() => detailHasCustom.value ? '自选图鉴照片' : '本园抓拍')
+function onDetailImageError(s: SpeciesKnowledge) {
+  if (guideImages.value.includes(s.name) && !customFailed.value[s.name]) customFailed.value = { ...customFailed.value, [s.name]: true }
+  else captureFailed.value = { ...captureFailed.value, [s.name]: true }
+}
+function onDetailViewAlarms(s: SpeciesKnowledge) {
+  detailName.value = ''
+  host.viewSpeciesAlarms(s.name)
+}
 const displayNumbers = ref({ sessions: 0, birds: 0, alarms: 0, rate: 0 })
 let animationTimer: ReturnType<typeof setTimeout> | undefined
 /** 大数字交给里程计组件逐位滚落(首屏一次 roll),此处只做瞬时赋值,不再 rAF 柔滑计数 */
@@ -37,6 +96,7 @@ let loadSequence = 0
 async function load() {
   const sequence = ++loadSequence
   loading.value = true; error.value = ''
+  void loadKnowledge()
   try {
     const result = await store.request<Stats>('/stats?range=' + range.value)
     if (sequence !== loadSequence) return
@@ -54,7 +114,7 @@ async function load() {
     if (sequence === loadSequence) loading.value = false
   }
 }
-onBeforeUnmount(() => { ++loadSequence; clearTimeout(animationTimer) })
+onBeforeUnmount(() => { ++loadSequence; ++knowledgeVersion; clearTimeout(animationTimer) })
 // 页面常驻 DOM,启动时未登录:仅在切入本页时加载
 defineExpose({ load })
 function pick(next: 'today' | '7d' | '30d') { if (range.value !== next) { range.value = next; void load() } }
@@ -103,8 +163,10 @@ const chartDetail = computed(() => {
 const hourDetail = computed(() => selectedHour.value >= 0 ? `${String(selectedHour.value).padStart(2, '0')}:00—${String(selectedHour.value).padStart(2, '0')}:59 · ${stats.value?.hourly[selectedHour.value] || 0} 条告警` : peakHours.value)
 const rangeLabel = computed(() => ({ today: '今日', '7d': '近 7 天', '30d': '近 30 天' })[range.value])
 const rangeDates = computed(() => { const ds = safeDates(stats.value); return ds.length ? `${ds[0]} ~ ${ds[ds.length - 1]}` : '' })
-function openGuide(species: string) {
-  if (SPECIES_GUIDE.some(item => item.name === species)) host.viewSpeciesGuide(species)
+function openSpeciesDetail(species: string) {
+  if (!SPECIES_GUIDE.some(item => item.name === species) && !knowledgeItems.value.some(item => item.name === species)) return
+  detailName.value = species
+  if (knowledgeSource.value !== 'api') void loadKnowledge()
 }
 function csvCell(value: string | number | null) {
   const text = String(value ?? '')
@@ -216,11 +278,14 @@ const lineCap = computed(() => {
   const peaks = linePts.value.filter(p => p.peak)
   return peaks.length ? `峰值 ${peaks.map(p => `${p.date.slice(5)} · ${p.v} 条`).join(' / ')}（红色方块）· 点选方块查看当日` : '本范围暂无峰值 · 点选方块查看当日条数'
 })
-/** 物种排行:头名警示纹,高危标红点 */
+/** 物种排行:头名警示纹,仅高危(level==='high')标红点 */
 const rankRows = computed(() => {
   const data = stats.value?.species ?? []
   const max = Math.max(1, ...data.map(d => d.count))
-  return data.map((d, i) => ({ ...d, pct: Math.round(d.count / max * 100), hz: i === 0, guide: SPECIES_GUIDE.some(s => s.name === d.species) }))
+  return data.map((d, i) => {
+    const info = SPECIES_GUIDE.find(s => s.name === d.species)
+    return { ...d, pct: Math.round(d.count / max * 100), hz: i === 0, guide: !!info, high: info?.level === 'high' }
+  })
 })
 /** 饼图:已处理=墨黑/已忽略=灰/执行中=黄/待处理=红,pathLength=100 扇区 */
 const pieSlices = computed(() => {
@@ -293,14 +358,14 @@ function onPieBg() { selectedSlice.value = null }
       <view class="qh-tbar"><view class="qh-tbar__box">×</view><text class="qh-tbar__t">鸟种分布 · TOP 5（按发现鸟数）</text></view>
       <view class="qh-window__bd">
         <view v-if="birdBars.length" class="qh-an-bars qh-an-birdbars" :class="{ 'is-animated': animate }">
-          <view v-for="(item, i) in birdBars" :key="item.species" class="qh-an-bar">
-            <button class="nm" :disabled="!SPECIES_GUIDE.some(s => s.name === item.species)" @click="openGuide(item.species)">{{ item.species }} ›</button>
+          <view v-for="(item, i) in birdBars" :key="item.species" class="qh-an-bar" style="cursor:pointer" @click="openSpeciesDetail(item.species)">
+            <button class="nm" :disabled="!SPECIES_GUIDE.some(s => s.name === item.species)" @click.stop="openSpeciesDetail(item.species)">{{ item.species }} ›</button>
             <view class="tr"><view class="fl" :class="{ d: i > 1 }" :style="{ width: item.pct + '%', animationDelay: (i * 90) + 'ms' }" /></view>
             <text class="v">{{ item.count }}</text>
           </view>
         </view>
         <text v-else class="qh-an-sub">范围内暂无已归档视频的鸟类记录</text>
-        <text class="qh-an-sub">每场每物种只取峰值 · 点物种名称查看知识卡</text>
+        <text class="qh-an-sub">每场每物种只取峰值 · 点击条形查看鸟类详情</text>
       </view>
     </view>
     <view class="qh-window">
@@ -371,14 +436,14 @@ function onPieBg() { selectedSlice.value = null }
           <view class="tbar"><i class="sq"/><text class="t">告警物种 · TOP5 条形</text><text class="sub">条数 · 高危标红</text></view>
           <view class="bd">
             <view v-if="rankRows.length" class="rank">
-              <view v-for="r in rankRows" :key="r.species" class="row" @click="r.guide && openGuide(r.species)">
-                <text class="nm"><text v-if="r.guide" class="dot">●</text> {{ r.species }}</text>
+              <view v-for="r in rankRows" :key="r.species" class="row" :class="{ clickable: r.guide }" @click="r.guide && openSpeciesDetail(r.species)">
+                <text class="nm"><text v-if="r.high" class="dot">●</text> {{ r.species }}</text>
                 <view class="track"><i :class="{ hz: r.hz }" :style="{ width: r.pct + '%' }"/></view>
                 <text class="v mono">{{ r.count }}</text>
               </view>
             </view>
             <text v-else class="cap empty">本范围没有告警物种记录。</text>
-            <text v-if="rankRows.length" class="cap">点物种名可跳转知识卡 · 头名挂警示纹</text>
+            <text v-if="rankRows.length" class="cap">点击条形查看鸟类详情 · 头名挂警示纹</text>
           </view>
         </view>
 
@@ -473,14 +538,14 @@ function onPieBg() { selectedSlice.value = null }
     <view class="qh-tbar"><view class="qh-tbar__box">×</view><text class="qh-tbar__t">鸟种分布 · TOP 5</text></view>
     <view class="qh-window__bd">
       <view v-if="bars.length" class="qh-an-bars">
-        <view v-for="b in bars" :key="b.species" class="qh-an-bar">
+        <view v-for="b in bars" :key="b.species" class="qh-an-bar" style="cursor:pointer" @click="openSpeciesDetail(b.species)">
           <text class="nm">{{ b.species }}</text>
           <view class="tr"><view class="fl" :class="{ d: b.dim }" :style="{ width: b.pct + '%' }" /></view>
           <text class="v">{{ b.count }}</text>
         </view>
       </view>
       <text v-else class="qh-note" style="display:block;padding:16px 0">范围内暂无告警 — 开始监测后自动生成</text>
-      <text v-if="bars.length" class="qh-an-sub">按告警条数统计,不累计鸟只数</text>
+      <text v-if="bars.length" class="qh-an-sub">按告警条数统计,不累计鸟只数 · 点击条形查看鸟类详情</text>
     </view>
   </view>
 
@@ -538,7 +603,7 @@ function onPieBg() { selectedSlice.value = null }
 
   <text v-if="error && !isSignal" class="qh-note" style="display:block">{{ error }}</text>
   <text v-if="loading && !isSignal" class="qh-note">加载中…</text>
-  <text class="qh-note">图表随主题联动换肤 · 数据来自果园服务实时统计</text>
+  <text class="qh-note qh-an-foot">图表随主题联动换肤 · 数据来自果园服务实时统计</text>
 
   <view v-if="(isB || isSignal) && exportOpen" class="qh-mask qh-mask--bottom is-open" @click.self="exportOpen = false">
     <view class="qh-sheet qh-an-sheet">
@@ -555,11 +620,23 @@ function onPieBg() { selectedSlice.value = null }
       <text class="qh-an-sub">文件在当前浏览器生成，所选范围的数据不会上传到其它服务</text>
     </view>
   </view>
+
+  <!-- 鸟类详情弹层:原位打开,关闭后留在数据分析页继续浏览 -->
+  <SpeciesDetailSheet
+    :species="detailSpecies"
+    :records-ready="knowledgeSource === 'api'"
+    :cover-url="detailCoverUrl"
+    :cover-label="detailCoverLabel"
+    @close="detailName = ''"
+    @image-error="onDetailImageError"
+    @view-alarms="onDetailViewAlarms"
+  />
 </template>
 
 <style scoped>
 /* 导出入口:B 走 1-bit 硬边; C 用信号黄底,与统计板色标一致 */
 .qh-an-export.is-signal{background:#f5c400;font-weight:900;letter-spacing:1px}
+.qh-an-foot{display:block;padding:8px 14px 18px;color:var(--ink-500)}
 .qh-an-export.is-signal:active{transform:translate(1px,1px);box-shadow:1px 1px 0 var(--shadow-ink)}
 /* ============ C 鸟情统计板 ============ */
 .sgb{display:flex;flex-direction:column;color:var(--ink-900)}
@@ -603,6 +680,7 @@ function onPieBg() { selectedSlice.value = null }
 /* 物种排行 */
 .rank{display:flex;flex-direction:column;gap:8px}
 .rank .row{display:flex;align-items:center;gap:8px;padding:3px 4px;margin:-3px -4px;transition:background .12s}
+.rank .row.clickable{cursor:pointer}
 .rank .row:hover{background:var(--surface-sunken);outline:2px solid var(--ink-900);outline-offset:-2px}
 .rank .nm{width:78px;font-size:11px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink-900)}
 .rank .nm .dot{color:#d3212c;font-size:9px}

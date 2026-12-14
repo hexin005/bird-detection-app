@@ -1,49 +1,49 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import { useOrchard } from '../store'
 
 const props = defineProps<{ initialMode?: 'login' | 'register' | 'forgot' }>()
 const store = useOrchard()
 const mode = ref<'login' | 'register' | 'forgot'>(props.initialMode || 'login')
-const form = reactive({
-  server: store.server || 'http://192.168.1.10:8008',
-  account: '',
-  password: '',
-  email: '',
-  code: '',
-  confirm: '',
-  newPassword: '',
-})
+const server = ref(store.server || 'http://192.168.1.10:8008')
+
+/* 登录 / 注册 / 重置三套表单严格独立,互不共享字段,切换标签绝不串值 */
+const loginForm = reactive({ account: '', password: '' })
+const regForm = reactive({ email: '', code: '', password: '', confirm: '' })
+const resetForm = reactive({ email: '', code: '', newPassword: '' })
+
 const passwordFocused = ref(false)
 const focusPassword = () => { passwordFocused.value = true }
 
-/* 记住密码(演示级):Base64 混淆存本地仅省去重复输入,可被还原;正式产品应使用长会话令牌 */
+/* 记住密码(演示级):仅作用于登录表单,绝不写入注册或重置表单 */
 const remember = ref(false)
-const rememberKey = (server: string) => 'bird-remember:' + server.replace(/^https?:\/\//, '')
+const rememberKey = (srv: string) => 'bird-remember:' + srv.replace(/^https?:\/\//, '')
 const b64 = {
   enc: (v: string) => window.btoa(unescape(encodeURIComponent(v))),
   dec: (v: string) => decodeURIComponent(escape(window.atob(v))),
 }
 try {
-  const saved = uni.getStorageSync(rememberKey(form.server)) as { account?: string; password?: string } | ''
+  const saved = uni.getStorageSync(rememberKey(server.value)) as { account?: string; password?: string } | ''
   if (saved && saved.account && saved.password) {
-    form.account = saved.account
-    form.password = b64.dec(saved.password)
+    loginForm.account = saved.account
+    loginForm.password = b64.dec(saved.password)
     remember.value = true
   }
 } catch { /* 本地存储不可用则忽略 */ }
+
 const demoCode = ref(''), sending = ref(false), countdown = ref(0), busy = ref(false)
 let timer: ReturnType<typeof setInterval> | null = null
 /* 密码小眼睛:每个密码框独立切换明文/密文 */
 const eyes = reactive({ login: false, regPwd: false, regConfirm: false, resetPwd: false })
 function toggleEye(key: keyof typeof eyes) { eyes[key] = !eyes[key] }
 
-const emailOk = computed(() => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.email.trim().toLowerCase()))
-const passwordOk = computed(() => form.newPassword.length >= 8)
+const isValidEmail = (v: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.trim().toLowerCase())
+const regEmailOk = computed(() => isValidEmail(regForm.email))
+const resetEmailOk = computed(() => isValidEmail(resetForm.email))
 const notify = (m: string) => uni.showToast({ title: m, icon: 'none', duration: 3000 })
 
 function switchMode(next: 'login' | 'register' | 'forgot') {
-  mode.value = next; demoCode.value = ''; stopCountdown()
+  mode.value = next; passwordFocused.value = false; demoCode.value = ''; stopCountdown()
 }
 
 async function run(action: () => Promise<unknown>) {
@@ -54,13 +54,15 @@ async function run(action: () => Promise<unknown>) {
 
 function doLogin() {
   void run(async () => {
-    await store.login(form.server, form.account.trim(), form.password)
+    const account = loginForm.account.trim()
+    const password = loginForm.password
+    await store.login(server.value, account, password)
     if (remember.value) {
-      uni.setStorageSync(rememberKey(form.server), { account: form.account.trim(), password: b64.enc(form.password) })
+      uni.setStorageSync(rememberKey(server.value), { account, password: b64.enc(password) })
     } else {
-      uni.removeStorageSync(rememberKey(form.server))
+      uni.removeStorageSync(rememberKey(server.value))
     }
-    form.password = ''
+    loginForm.password = ''
   })
 }
 
@@ -70,14 +72,16 @@ function startCountdown() {
   timer = setInterval(() => { countdown.value -= 1; if (countdown.value <= 0) stopCountdown() }, 1000)
 }
 function stopCountdown() { if (timer) { clearInterval(timer); timer = null } }
+onBeforeUnmount(stopCountdown)
 
 function sendCode(purpose: 'register' | 'reset') {
   if (sending.value || countdown.value > 0) return
-  if (!emailOk.value) { notify('请输入正确的邮箱地址'); return }
+  const rawEmail = purpose === 'register' ? regForm.email : resetForm.email
+  if (!isValidEmail(rawEmail)) { notify('请输入正确的邮箱地址'); return }
   void run(async () => {
     sending.value = true
     try {
-      const result = await store.request<{ sent: boolean; demo: boolean; demo_code?: string }>('/auth/send-code', 'POST', { email: form.email.trim().toLowerCase(), purpose })
+      const result = await store.request<{ sent: boolean; demo: boolean; demo_code?: string }>('/auth/send-code', 'POST', { email: rawEmail.trim().toLowerCase(), purpose })
       if (result.demo && result.demo_code) { demoCode.value = result.demo_code; notify('演示模式:验证码已显示在横幅') }
       else { demoCode.value = ''; notify('验证码已发送至邮箱') }
       startCountdown()
@@ -86,27 +90,29 @@ function sendCode(purpose: 'register' | 'reset') {
 }
 
 function doRegister() {
-  if (!emailOk.value) { notify('请输入正确的邮箱地址'); return }
-  if (!/^\d{6}$/.test(form.code.trim())) { notify('请输入 6 位验证码'); return }
-  if (form.password.length < 8) { notify('密码至少 8 位'); return }
-  if (form.password !== form.confirm) { notify('两次输入的密码不一致'); return }
+  if (!regEmailOk.value) { notify('请输入正确的邮箱地址'); return }
+  if (!/^\d{6}$/.test(regForm.code.trim())) { notify('请输入 6 位验证码'); return }
+  if (regForm.password.length < 8) { notify('密码至少 8 位'); return }
+  if (regForm.password !== regForm.confirm) { notify('两次输入的密码不一致'); return }
   void run(async () => {
-    const email = form.email.trim().toLowerCase()
-    await store.request('/auth/register', 'POST', { email, code: form.code.trim(), password: form.password })
+    const email = regForm.email.trim().toLowerCase()
+    const password = regForm.password
+    await store.request('/auth/register', 'POST', { email, code: regForm.code.trim(), password })
     // 注册即登录:建立会话(resume + 同步),避免拿到 token 却停在注册页
-    await store.login(form.server, email, form.password)
+    await store.login(server.value, email, password)
+    regForm.password = ''; regForm.confirm = ''; regForm.code = ''
     demoCode.value = ''; stopCountdown()
   })
 }
 
 function doReset() {
-  if (!emailOk.value) { notify('请输入正确的邮箱地址'); return }
-  if (!/^\d{6}$/.test(form.code.trim())) { notify('请输入 6 位验证码'); return }
-  if (form.newPassword.length < 8) { notify('新密码至少 8 位'); return }
+  if (!resetEmailOk.value) { notify('请输入正确的邮箱地址'); return }
+  if (!/^\d{6}$/.test(resetForm.code.trim())) { notify('请输入 6 位验证码'); return }
+  if (resetForm.newPassword.length < 8) { notify('新密码至少 8 位'); return }
   void run(async () => {
-    await store.mutate('/auth/reset', 'POST', { email: form.email.trim().toLowerCase(), code: form.code.trim(), password: form.newPassword })
+    await store.mutate('/auth/reset', 'POST', { email: resetForm.email.trim().toLowerCase(), code: resetForm.code.trim(), password: resetForm.newPassword })
     notify('密码已重置，请用新密码登录')
-    form.password = ''; form.newPassword = ''; form.code = ''
+    resetForm.newPassword = ''; resetForm.code = ''
     switchMode('login')
   })
 }
@@ -128,11 +134,11 @@ function doReset() {
   <!-- 演示验证码:持续横幅,避免 toast 转瞬即逝 -->
   <view v-if="demoCode" class="qh-auth-banner">演示验证码:{{ demoCode }} · 10 分钟内有效</view>
 
-  <view v-if="mode === 'login'" class="qh-card">
+  <view v-if="mode === 'login'" key="auth-login" class="qh-card">
     <text class="qh-auth-lbl">邮箱 / 用户名</text>
-    <view class="qh-input"><input v-model="form.account" type="text" placeholder="邮箱或用户名" confirm-type="next" @confirm="focusPassword" @keyup.enter="focusPassword" @focus="passwordFocused = false" /></view>
+    <view class="qh-input"><input key="login-account" v-model="loginForm.account" type="text" placeholder="邮箱或用户名" confirm-type="next" @confirm="focusPassword" @keyup.enter="focusPassword" @focus="passwordFocused = false" /></view>
     <text class="qh-auth-lbl">密码</text>
-    <view class="qh-input"><input v-model="form.password" :focus="passwordFocused" :type="eyes.login ? 'text' : 'password'" placeholder="请输入密码" confirm-type="done" @confirm="doLogin" @keyup.enter="doLogin" /><button class="qh-eye" @click="toggleEye('login')"><svg width="16" height="16" viewBox="0 0 18 18" fill="none"><template v-if="eyes.login"><path d="M1.5 9C3.5 5 6 3.4 9 3.4S14.5 5 16.5 9C14.5 13 12 14.6 9 14.6S3.5 13 1.5 9z" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="9" r="2.6" fill="currentColor"/></template><template v-else><path d="M1.5 9C3.5 5 6 3.4 9 3.4S14.5 5 16.5 9C14.5 13 12 14.6 9 14.6S3.5 13 1.5 9z" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="9" r="2.6" stroke="currentColor" stroke-width="1.5"/><path d="M3 15.5L15.5 2.6" stroke="currentColor" stroke-width="1.5"/></template></svg></button></view>
+    <view class="qh-input"><input key="login-pwd" v-model="loginForm.password" :focus="passwordFocused" :type="eyes.login ? 'text' : 'password'" placeholder="请输入密码" confirm-type="done" @confirm="doLogin" @keyup.enter="doLogin" /><button class="qh-eye" @click="toggleEye('login')"><svg width="16" height="16" viewBox="0 0 18 18" fill="none"><template v-if="eyes.login"><path d="M1.5 9C3.5 5 6 3.4 9 3.4S14.5 5 16.5 9C14.5 13 12 14.6 9 14.6S3.5 13 1.5 9z" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="9" r="2.6" fill="currentColor"/></template><template v-else><path d="M1.5 9C3.5 5 6 3.4 9 3.4S14.5 5 16.5 9C14.5 13 12 14.6 9 14.6S3.5 13 1.5 9z" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="9" r="2.6" stroke="currentColor" stroke-width="1.5"/><path d="M3 15.5L15.5 2.6" stroke="currentColor" stroke-width="1.5"/></template></svg></button></view>
     <view style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
       <view class="qh-remember" @click="remember = !remember">
         <view class="qh-remember-box" :class="{ on: remember }"><text v-if="remember">✓</text></view>
@@ -140,34 +146,34 @@ function doReset() {
       </view>
       <text class="qh-auth-link" @click="switchMode('forgot')">忘记密码?</text>
     </view>
-    <button class="qh-btn qh-btn--primary" style="margin-top:10px" :disabled="busy || !form.account || !form.password" @click="doLogin">{{ busy ? '正在连接…' : '登录并进入果园' }}</button>
+    <button class="qh-btn qh-btn--primary" style="margin-top:10px" :disabled="busy || !loginForm.account || !loginForm.password" @click="doLogin">{{ busy ? '正在连接…' : '登录并进入果园' }}</button>
   </view>
 
-  <view v-else-if="mode === 'register'" class="qh-card">
+  <view v-else-if="mode === 'register'" key="auth-register" class="qh-card">
     <text class="qh-auth-lbl">邮箱(作为登录账号)</text>
-    <view class="qh-input"><input v-model="form.email" type="text" placeholder="you@example.com" /></view>
+    <view class="qh-input"><input key="reg-email" v-model="regForm.email" type="text" placeholder="you@example.com" /></view>
     <text class="qh-auth-lbl">验证码</text>
     <view class="qh-auth-code">
-      <input v-model="form.code" type="text" placeholder="6 位数字" maxlength="6" />
-      <text class="send" :class="{ off: countdown > 0 || sending || !emailOk }" @click="sendCode('register')">{{ countdown > 0 ? countdown + 's' : '获取验证码' }}</text>
+      <input key="reg-code" v-model="regForm.code" type="text" placeholder="6 位数字" maxlength="6" />
+      <text class="send" :class="{ off: countdown > 0 || sending || !regEmailOk }" @click="sendCode('register')">{{ countdown > 0 ? countdown + 's' : '获取验证码' }}</text>
     </view>
     <text class="qh-auth-lbl">设置密码</text>
-    <view class="qh-input"><input v-model="form.password" :type="eyes.regPwd ? 'text' : 'password'" placeholder="至少 8 位" /><button class="qh-eye" @click="toggleEye('regPwd')"><svg width="16" height="16" viewBox="0 0 18 18" fill="none"><template v-if="eyes.regPwd"><path d="M1.5 9C3.5 5 6 3.4 9 3.4S14.5 5 16.5 9C14.5 13 12 14.6 9 14.6S3.5 13 1.5 9z" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="9" r="2.6" fill="currentColor"/></template><template v-else><path d="M1.5 9C3.5 5 6 3.4 9 3.4S14.5 5 16.5 9C14.5 13 12 14.6 9 14.6S3.5 13 1.5 9z" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="9" r="2.6" stroke="currentColor" stroke-width="1.5"/><path d="M3 15.5L15.5 2.6" stroke="currentColor" stroke-width="1.5"/></template></svg></button></view>
+    <view class="qh-input"><input key="reg-pwd" v-model="regForm.password" :type="eyes.regPwd ? 'text' : 'password'" placeholder="至少 8 位" /><button class="qh-eye" @click="toggleEye('regPwd')"><svg width="16" height="16" viewBox="0 0 18 18" fill="none"><template v-if="eyes.regPwd"><path d="M1.5 9C3.5 5 6 3.4 9 3.4S14.5 5 16.5 9C14.5 13 12 14.6 9 14.6S3.5 13 1.5 9z" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="9" r="2.6" fill="currentColor"/></template><template v-else><path d="M1.5 9C3.5 5 6 3.4 9 3.4S14.5 5 16.5 9C14.5 13 12 14.6 9 14.6S3.5 13 1.5 9z" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="9" r="2.6" stroke="currentColor" stroke-width="1.5"/><path d="M3 15.5L15.5 2.6" stroke="currentColor" stroke-width="1.5"/></template></svg></button></view>
     <text class="qh-auth-lbl">确认密码</text>
-    <view class="qh-input"><input v-model="form.confirm" :type="eyes.regConfirm ? 'text' : 'password'" placeholder="再次输入密码" /><button class="qh-eye" @click="toggleEye('regConfirm')"><svg width="16" height="16" viewBox="0 0 18 18" fill="none"><template v-if="eyes.regConfirm"><path d="M1.5 9C3.5 5 6 3.4 9 3.4S14.5 5 16.5 9C14.5 13 12 14.6 9 14.6S3.5 13 1.5 9z" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="9" r="2.6" fill="currentColor"/></template><template v-else><path d="M1.5 9C3.5 5 6 3.4 9 3.4S14.5 5 16.5 9C14.5 13 12 14.6 9 14.6S3.5 13 1.5 9z" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="9" r="2.6" stroke="currentColor" stroke-width="1.5"/><path d="M3 15.5L15.5 2.6" stroke="currentColor" stroke-width="1.5"/></template></svg></button></view>
+    <view class="qh-input"><input key="reg-confirm" v-model="regForm.confirm" :type="eyes.regConfirm ? 'text' : 'password'" placeholder="再次输入密码" /><button class="qh-eye" @click="toggleEye('regConfirm')"><svg width="16" height="16" viewBox="0 0 18 18" fill="none"><template v-if="eyes.regConfirm"><path d="M1.5 9C3.5 5 6 3.4 9 3.4S14.5 5 16.5 9C14.5 13 12 14.6 9 14.6S3.5 13 1.5 9z" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="9" r="2.6" fill="currentColor"/></template><template v-else><path d="M1.5 9C3.5 5 6 3.4 9 3.4S14.5 5 16.5 9C14.5 13 12 14.6 9 14.6S3.5 13 1.5 9z" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="9" r="2.6" stroke="currentColor" stroke-width="1.5"/><path d="M3 15.5L15.5 2.6" stroke="currentColor" stroke-width="1.5"/></template></svg></button></view>
     <button class="qh-btn qh-btn--primary" style="margin-top:14px" :disabled="busy" @click="doRegister">注册并登录</button>
   </view>
 
-  <view v-else class="qh-card">
+  <view v-else key="auth-forgot" class="qh-card">
     <text class="qh-auth-lbl">注册邮箱</text>
-    <view class="qh-input"><input v-model="form.email" type="text" placeholder="you@example.com" /></view>
+    <view class="qh-input"><input key="reset-email" v-model="resetForm.email" type="text" placeholder="you@example.com" /></view>
     <text class="qh-auth-lbl">邮箱验证码</text>
     <view class="qh-auth-code">
-      <input v-model="form.code" type="text" placeholder="6 位数字" maxlength="6" />
-      <text class="send" :class="{ off: countdown > 0 || sending || !emailOk }" @click="sendCode('reset')">{{ countdown > 0 ? countdown + 's' : '发送验证码' }}</text>
+      <input key="reset-code" v-model="resetForm.code" type="text" placeholder="6 位数字" maxlength="6" />
+      <text class="send" :class="{ off: countdown > 0 || sending || !resetEmailOk }" @click="sendCode('reset')">{{ countdown > 0 ? countdown + 's' : '发送验证码' }}</text>
     </view>
     <text class="qh-auth-lbl">新密码</text>
-    <view class="qh-input"><input v-model="form.newPassword" :type="eyes.resetPwd ? 'text' : 'password'" placeholder="至少 8 位" /><button class="qh-eye" @click="toggleEye('resetPwd')"><svg width="16" height="16" viewBox="0 0 18 18" fill="none"><template v-if="eyes.resetPwd"><path d="M1.5 9C3.5 5 6 3.4 9 3.4S14.5 5 16.5 9C14.5 13 12 14.6 9 14.6S3.5 13 1.5 9z" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="9" r="2.6" fill="currentColor"/></template><template v-else><path d="M1.5 9C3.5 5 6 3.4 9 3.4S14.5 5 16.5 9C14.5 13 12 14.6 9 14.6S3.5 13 1.5 9z" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="9" r="2.6" stroke="currentColor" stroke-width="1.5"/><path d="M3 15.5L15.5 2.6" stroke="currentColor" stroke-width="1.5"/></template></svg></button></view>
+    <view class="qh-input"><input key="reset-pwd" v-model="resetForm.newPassword" :type="eyes.resetPwd ? 'text' : 'password'" placeholder="至少 8 位" /><button class="qh-eye" @click="toggleEye('resetPwd')"><svg width="16" height="16" viewBox="0 0 18 18" fill="none"><template v-if="eyes.resetPwd"><path d="M1.5 9C3.5 5 6 3.4 9 3.4S14.5 5 16.5 9C14.5 13 12 14.6 9 14.6S3.5 13 1.5 9z" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="9" r="2.6" fill="currentColor"/></template><template v-else><path d="M1.5 9C3.5 5 6 3.4 9 3.4S14.5 5 16.5 9C14.5 13 12 14.6 9 14.6S3.5 13 1.5 9z" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="9" r="2.6" stroke="currentColor" stroke-width="1.5"/><path d="M3 15.5L15.5 2.6" stroke="currentColor" stroke-width="1.5"/></template></svg></button></view>
     <button class="qh-btn qh-btn--primary" style="margin-top:14px" :disabled="busy" @click="doReset">重置密码</button>
     <view style="text-align:center;margin-top:12px"><text class="qh-auth-link" @click="switchMode('login')">返回登录</text></view>
   </view>
@@ -175,9 +181,9 @@ function doReset() {
   <view class="qh-card" v-if="mode === 'login'">
     <view style="display:flex;justify-content:space-between;align-items:center">
       <text class="qh-formlabel">服务地址(局域网)</text>
-      <text class="qh-svcinfo" style="margin:0">{{ form.server.replace(/^https?:\/\//, '') }}</text>
+      <text class="qh-svcinfo" style="margin:0">{{ server.replace(/^https?:\/\//, '') }}</text>
     </view>
-    <view class="qh-input" style="margin-top:8px;min-height:38px"><input v-model="form.server" type="text" placeholder="http://192.168.1.10:8008" /></view>
+    <view class="qh-input" style="margin-top:8px;min-height:38px"><input v-model="server" type="text" placeholder="http://192.168.1.10:8008" /></view>
   </view>
 
   <text class="qh-auth-foot" style="display:block">没有账号?切换到「注册」,邮箱 + 验证码即可加入 · 密码 PBKDF2 加盐存储</text>

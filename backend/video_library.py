@@ -1,5 +1,6 @@
 """Persisted video jobs and species indexes; media files are never duplicated per species."""
 import hashlib
+import json
 import secrets
 import threading
 import time
@@ -36,12 +37,12 @@ class VideoLibrary:
                 return folder
         return self.jobs / task_id
 
-    def already_processed(self, video, user_id=None):
+    def already_processed(self, video, user_id=None, fruit_zone=None):
         """重复检测拦截按账号作用域:他人已归档的同内容视频不拦截当前用户。"""
         scope = 'AND t.user_id=?' if user_id is not None else ''
-        args = (video['id'], video.get('sha256')) + ((user_id,) if user_id is not None else ())
+        args = (json.dumps(fruit_zone) if fruit_zone else None, video['id'], video.get('sha256')) + ((user_id,) if user_id is not None else ())
         rows = self.store.rows(f"""SELECT t.id FROM tasks t JOIN videos v ON v.id=t.video_id
-            WHERE t.status='ended' AND t.result_ready=1
+            WHERE t.status='ended' AND t.result_ready=1 AND t.fruit_zone IS ?
               AND (v.id=? OR (v.sha256 IS NOT NULL AND v.sha256=?)) {scope} LIMIT 1""",
             args)
         if rows:
@@ -184,6 +185,11 @@ class VideoLibrary:
         row['species'] = self.store.rows('SELECT species,MIN(video_time) first_seen,MAX(video_time) last_seen,MAX(count) peak_count FROM samples WHERE task_id=? GROUP BY species', (task_id,))
         row['alarms'] = self.store.rows('SELECT * FROM alarms WHERE task_id=? ORDER BY video_time', (task_id,))
         row['alarm_diag'] = self.alarm_diag(task_id, samples, row['alarms'])
+        report = self.job_dir(task_id) / 'zone-report.json'
+        if row['fruit_zone']:
+            row['alarm_diag'] = None
+            if report.is_file():
+                row['zone_report'] = json.loads(report.read_text(encoding='utf-8'))
         row['stream_ready'] = (self.job_dir(task_id) / 'index.m3u8').exists()
         return row
 

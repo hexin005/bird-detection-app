@@ -5,7 +5,7 @@
  *   1. 初始化 Three.js 场景、相机、光照、渲染循环
  *   2. 组装低多边形果园（地面 / 果树 / 摄像头 / 驱鸟器）
  *   3. 根据 WebSocket 数据驱动视觉状态：
- *        监测中   -> 摄像头指示灯亮、视野锥显形、扫描动画
+ *        监测中   -> 摄像头指示灯亮、云台转动
  *        有检出   -> 鸟出现 + 检测框跟随
  *        有告警   -> 鸟头顶浮动告警标记
  *        执行中   -> 驱鸟器发光 + 声波环扩散
@@ -15,6 +15,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import {
   PALETTE,
@@ -38,6 +39,8 @@ import { NODES, STATIONS, STATION_LABEL, nearestNode, bfsPath, nodePoints, neigh
 
 /* 同时在场鸟数上限:按任务汇总落鸟时的硬顶(超出按比例缩放,性能实测 12 只流畅) */
 const MAX_BIRDS = 12
+const overviewEye = new THREE.Vector3(6, 28, 54)
+const overviewTarget = new THREE.Vector3(-3, 3.2, -12)
 
 export function createOrchardScene(canvas, options = {}) {
   const { onReady, onCrewAlertReady, onCrewArrived, onCrewReturned, onAutoRotateChange } = options
@@ -59,15 +62,34 @@ export function createOrchardScene(canvas, options = {}) {
 
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(PALETTE.sky)
-  scene.fog = new THREE.Fog(PALETTE.fog, 80, 190)
+  scene.fog = new THREE.Fog(PALETTE.fog, 90, 300)
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(320, 32, 20), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false,
+    uniforms: { horizon: { value: new THREE.Color(PALETTE.fog) }, zenith: { value: scene.background } },
+    vertexShader: `
+      varying vec3 skyPosition;
+      void main() {
+        skyPosition = (modelMatrix * vec4(position, 1.0)).xyz;
+        gl_Position = projectionMatrix * viewMatrix * vec4(skyPosition, 1.0);
+      }`,
+    fragmentShader: `
+      uniform vec3 horizon, zenith;
+      varying vec3 skyPosition;
+      void main() {
+        float height = normalize(skyPosition - cameraPosition).y;
+        gl_FragColor = vec4(mix(horizon, zenith, smoothstep(0.02, 0.33, height)), 1.0);
+      }`,
+  }))
+  sky.renderOrder = -1
+  scene.add(sky)
 
-  const camera = new THREE.PerspectiveCamera(46, 1, 0.5, 260)
+  const camera = new THREE.PerspectiveCamera(46, 1, 0.5, 420)
   // 正对果园中心，带一定俯视角度，让果树、摄像头、驱鸟器都进画面
-  camera.position.set(26, 24, 37)
-  camera.lookAt(0, 1.45, 0)
+  camera.position.copy(overviewEye)
+  camera.lookAt(overviewTarget)
 
   const controls = new OrbitControls(camera, canvas)
-  controls.target.set(0, 1.45, 0)
+  controls.target.copy(overviewTarget)
   controls.enableDamping = true
   controls.dampingFactor = 0.06
   controls.minDistance = 9
@@ -87,10 +109,65 @@ export function createOrchardScene(canvas, options = {}) {
   const bloomPass = new UnrealBloomPass(new THREE.Vector2(1440, 900), 0.32, 0.32, 0.9)
   bloomPass.enabled = !compactDevice
   composer.addPass(bloomPass)
+
+  /* ---------- 移轴微缩摄影层:带状景深 + 颗粒 + 暗角 + 饱和分级 ----------
+   * 把低模果园读作"桌面微缩模型":清晰带横贯画面中部,上下渐blur;
+   * 叠加胶片颗粒/暗角/暖调饱和,用摄影 cues 而非面数制造逼真感。 */
+  const TiltShiftShader = {
+    uniforms: {
+      tDiffuse: { value: null },
+      uRes: { value: new THREE.Vector2(1440, 900) },
+      uCenter: { value: 0.52 },
+      uBand: { value: 0.16 },
+      uBlur: { value: 1.0 },
+      uGrain: { value: 0.0025 },
+      uVignette: { value: 0.16 },
+      uSat: { value: 1.12 },
+      uTime: { value: 0 },
+    },
+    vertexShader: /* glsl */`
+      varying vec2 vUv;
+      void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+    `,
+    fragmentShader: /* glsl */`
+      uniform sampler2D tDiffuse;
+      uniform vec2 uRes;
+      uniform float uCenter, uBand, uBlur, uGrain, uVignette, uSat, uTime;
+      varying vec2 vUv;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      void main() {
+        // 带状景深权重:清晰带外逐渐模糊(移轴)
+        float d = abs(vUv.y - uCenter);
+        float w = smoothstep(uBand, uBand + 0.34, d);
+        vec2 px = (uBlur * w) / uRes;
+        vec3 col = texture2D(tDiffuse, vUv).rgb * 0.28;
+        col += texture2D(tDiffuse, vUv + vec2( px.x, 0.0)).rgb * 0.12;
+        col += texture2D(tDiffuse, vUv + vec2(-px.x, 0.0)).rgb * 0.12;
+        col += texture2D(tDiffuse, vUv + vec2(0.0,  px.y)).rgb * 0.12;
+        col += texture2D(tDiffuse, vUv + vec2(0.0, -px.y)).rgb * 0.12;
+        col += texture2D(tDiffuse, vUv + vec2( px.x,  px.y) * 1.6).rgb * 0.06;
+        col += texture2D(tDiffuse, vUv + vec2(-px.x,  px.y) * 1.6).rgb * 0.06;
+        col += texture2D(tDiffuse, vUv + vec2( px.x, -px.y) * 1.6).rgb * 0.06;
+        col += texture2D(tDiffuse, vUv + vec2(-px.x, -px.y) * 1.6).rgb * 0.06;
+        // 饱和 + 暖调分级
+        float l = dot(col, vec3(0.299, 0.587, 0.114));
+        col = mix(vec3(l), col, uSat);
+        col *= vec3(1.03, 1.0, 0.97);
+        // 暗角
+        vec2 q = vUv - 0.5;
+        col *= 1.0 - uVignette * dot(q, q) * 2.2;
+        // 胶片颗粒
+        col += (hash(vUv * uRes + uTime * 60.0) - 0.5) * uGrain;
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  }
+  const tiltPass = new ShaderPass(TiltShiftShader)
+  composer.addPass(tiltPass)
   composer.addPass(new OutputPass())
 
   /* ---------- 光照 ---------- */
-  const hemi = new THREE.HemisphereLight(0xeaf3df, 0x64704d, 1.35)
+  const hemi = new THREE.HemisphereLight(0xfff2df, 0x9b907a, 1.35)
   scene.add(hemi)
 
   const sun = new THREE.DirectionalLight(0xffdfae, 2.15)
@@ -117,7 +194,7 @@ export function createOrchardScene(canvas, options = {}) {
     { h: 5.4,  sky: 0x1a2430, fog: 0x1a2430, sunC: 0xc9a06a, sunI: 0.55, hemiI: 0.52, fillI: 0.18, px: -22, py: 7,  pz: 16,  night: 1 },
     { h: 7,    sky: 0x9ec4de, fog: 0xa9c8d8, sunC: 0xffc27a, sunI: 1.75, hemiI: 1.02, fillI: 0.34, px: -26, py: 9,  pz: 19,  night: 0 },
     { h: 12,   sky: PALETTE.sky, fog: PALETTE.fog, sunC: 0xfff2d8, sunI: 2.3, hemiI: 1.35, fillI: 0.48, px: -12, py: 30, pz: 10, night: 0 },
-    { h: 17.6, sky: 0xe6c096, fog: 0xd6ae86, sunC: 0xff9a4d, sunI: 1.9,  hemiI: 0.96, fillI: 0.30, px: 20,  py: 12, pz: 20,  night: 0 },
+    { h: 17.6, sky: 0xeec6b6, fog: 0xaaa5c0, sunC: 0xffdcac, sunI: 2.32, hemiI: 1.45, fillI: 0.54, px: -29, py: 17, pz: 12, night: 0 },
     { h: 19.4, sky: 0x272c40, fog: 0x252a3c, sunC: 0x8fb0d8, sunI: 0.32, hemiI: 0.46, fillI: 0.14, px: 18,  py: 9,  pz: -12, night: 1 },
     { h: 24,   sky: 0x0d1420, fog: 0x0d1420, sunC: 0x9db8dd, sunI: 0.26, hemiI: 0.34, fillI: 0.10, px: -14, py: 20, pz: -12, night: 1 },
   ]
@@ -140,6 +217,9 @@ export function createOrchardScene(canvas, options = {}) {
     fill.intensity = a.fillI + (b.fillI - a.fillI) * t
     scene.background.copy(new THREE.Color(a.sky).lerp(new THREE.Color(b.sky), t))
     scene.fog.color.set(a.fog).lerp(new THREE.Color(b.fog), t)
+    const dusk = Math.max(0, 1 - Math.abs(hh - 17.4) / 2)
+    sky.material.uniforms.horizon.value.copy(scene.fog.color).lerp(new THREE.Color(0xffdcac), dusk)
+    sun.position.setLength(92)
     // 夜间标志:设备灯/红外束在暗景中增强(见 updateDevices)
     visual.night = Math.round(a.night + (b.night - a.night) * t) === 1
   }
@@ -153,7 +233,8 @@ export function createOrchardScene(canvas, options = {}) {
 
   // 远景林带（低多边形树环绕，增加纵深）
   const treeGroup = new THREE.Group()
-  const placed = []
+  // Leave service bays beside the camera pole, acoustic unit and infrared unit.
+  const placed = [{ x: -11, z: 6.5 }, { x: 11.5, z: -2 }, { x: 8.6, z: 8.6 }]
   const tryPlace = (x, z, minDist) => {
     for (const p of placed) {
       if (Math.hypot(p.x - x, p.z - z) < minDist) return false
@@ -164,13 +245,13 @@ export function createOrchardScene(canvas, options = {}) {
 
   // 主果园：行列种植
   const rows = 4
-  const cols = 4
+  const treeColumns = [-13.6, -8.8, -4.1, 4.1, 8.8, 13.6]
   for (let r = 0; r < rows; r += 1) {
-    for (let c = 0; c < cols; c += 1) {
-      const x = (c - (cols - 1) / 2) * 6.1 + (rand() - 0.5) * 0.8
+    for (const column of treeColumns) {
+      const x = column + (rand() - 0.5) * 0.45
       const z = (r - (rows - 1) / 2) * 5.8 - 2.7 + (rand() - 0.5) * 0.8
       if (!tryPlace(x, z, 3.6)) continue
-      const tree = createTree(rand, 1 + rand() * 0.35)
+      const tree = createTree(rand, 1.19 + rand() * .25)
       tree.position.set(x, 0, z)
       tree.rotation.y = rand() * Math.PI * 2
       treeGroup.add(tree)
@@ -295,7 +376,7 @@ export function createOrchardScene(canvas, options = {}) {
       radius: 0.8 + Math.random() * 1.2,
       angle: Math.random() * Math.PI * 2,
       speed: 0.16 + Math.random() * 0.16,
-      height: 5.5 + Math.random() * 4.5,
+      height: 3.2 + Math.random() * 1.2,
       bob: Math.random() * Math.PI * 2,
       active: false,
       species: '',
@@ -305,14 +386,18 @@ export function createOrchardScene(canvas, options = {}) {
     })
   }
 
-  /* ---------- 逃散鸟池:被驱离的鸟从盘旋位置起飞离场(独立于驻留池) ---------- */
+  /* ---------- 逃散鸟池:被驱离的鸟从树冠起飞、低空掠飞离开果园(独立于驻留池) ---------- */
   const fleeBirds = []
   for (let i = 0; i < MAX_BIRDS; i += 1) {
     const mesh = createBirdMesh()
     mesh.visible = false
     scene.add(mesh)
-    fleeBirds.push({ mesh, active: false, t: 0, dur: 2.1 + Math.random() * 0.6, from: new THREE.Vector3(), dir: new THREE.Vector3() })
+    // 逃散鸟放大 2.4 倍:让"鸟被赶走"这件事在固定机位下一眼看得见
+    mesh.scale.setScalar(2.4)
+    fleeBirds.push({ mesh, active: false, t: 0, dur: 3.4 + Math.random() * 0.8, from: new THREE.Vector3(), dir: new THREE.Vector3(), rise: 0 })
   }
+  /** 受惊起飞:先窜起 3~4m 脱离树冠,随后保持低空(比树冠略高)掠飞离开果园。
+   *  关键:高度必须留在固定俯视机位的取景范围内,不能垂直冲上天空跑出画面。 */
   function spawnFlee(fromPos) {
     const f = fleeBirds.find((b) => !b.active)
     if (!f) return
@@ -320,8 +405,12 @@ export function createOrchardScene(canvas, options = {}) {
     f.t = 0
     f.from.copy(fromPos)
     f.from.y = Math.max(1.4, fromPos.y)
-    const a = Math.random() * Math.PI * 2
-    f.dir.set(Math.cos(a), 0, Math.sin(a))
+    // 受惊鸟群朝同一方向(南侧)集体掠飞离场:在环绕机位下要么横穿画面、要么迎面飞来,
+    // 始终清楚可见;而不是各自 radial 散飞导致半数背对镜头飞远变小。
+    const a = (Math.random() - 0.5) * 0.5
+    f.dir.set(Math.sin(a), 0, Math.cos(a))
+    // 目标巡航高度:树冠上沿再高 2~3m,固定机位一定能拍到(不冲上天空)
+    f.rise = 2.2 + Math.random() * 1.0
     f.mesh.visible = true
     if (f.mesh.userData.sprite) f.mesh.userData.sprite.visible = false
   }
@@ -353,6 +442,34 @@ export function createOrchardScene(canvas, options = {}) {
   }
 
   function updateFleeBirds(dt) {
+    // boids 群飞:逃散鸟之间做 对齐/聚合/分离 转向,形成真实 flock 而非各自直线
+    const active = fleeBirds.filter((b) => b.active)
+    for (const f of active) {
+      let ax = 0, az = 0, cx = 0, cz = 0, sx = 0, sz = 0, n = 0
+      for (const o of active) {
+        if (o === f) continue
+        const dx = o.mesh.position.x - f.mesh.position.x
+        const dz = o.mesh.position.z - f.mesh.position.z
+        const d2 = dx * dx + dz * dz
+        if (d2 > 36) continue
+        n += 1
+        ax += o.dir.x; az += o.dir.z
+        cx += dx; cz += dz
+        if (d2 < 4 && d2 > 1e-4) { const inv = 1 / d2; sx -= dx * inv; sz -= dz * inv }
+      }
+      if (n) {
+        // 对齐 + 弱聚合 + 分离,限幅后缓慢旋转当前航向
+        let tx = ax / n + (cx / n) * 0.12 + sx * 0.6
+        let tz = az / n + (cz / n) * 0.12 + sz * 0.6
+        const tl = Math.hypot(tx, tz) || 1
+        tx /= tl; tz /= tl
+        const k = Math.min(1, dt * 1.6)
+        f.dir.x += (tx - f.dir.x) * k
+        f.dir.z += (tz - f.dir.z) * k
+        const dl = Math.hypot(f.dir.x, f.dir.z) || 1
+        f.dir.x /= dl; f.dir.z /= dl
+      }
+    }
     fleeBirds.forEach((f) => {
       if (!f.active) return
       f.t += dt / f.dur
@@ -361,9 +478,11 @@ export function createOrchardScene(canvas, options = {}) {
         f.mesh.visible = false
         return
       }
-      const dist = f.t * 24
-      // 先快速爬升脱离树冠，再缓升远去
-      const lift = Math.sin(Math.min(1, f.t * 1.8) * Math.PI * 0.55) * 5.5 + f.t * 2.5
+      // 受惊轨迹:前 22% 时间窜起脱离树冠(ease-out),随后保持低空掠飞离开果园。
+      // 高度封顶在树冠上沿 +3~4m,固定俯视机位全程拍得到,不冲上天空跑出画面。
+      const climb = Math.min(1, f.t / 0.22)
+      const lift = f.rise * (1 - Math.pow(1 - climb, 3))
+      const dist = Math.max(0, f.t - 0.10) * 26
       f.mesh.position.set(f.from.x + f.dir.x * dist, f.from.y + lift, f.from.z + f.dir.z * dist)
       f.mesh.lookAt(f.from.x + f.dir.x * (dist + 2), f.mesh.position.y, f.from.z + f.dir.z * (dist + 2))
       const flap = Math.sin(f.t * 55) * 0.72
@@ -411,53 +530,19 @@ export function createOrchardScene(canvas, options = {}) {
     })
   }
 
-  /* ---------- 立体扫描（监测中：扫描幕布 + 扩散圆环） ---------- */
-  // 竖直扫描幕布：一面上下起伏的半透明平面，像激光幕墙扫过果园
-  const curtainGeo = new THREE.PlaneGeometry(36, 12, 1, 1)
-  const curtainMat = new THREE.MeshBasicMaterial({
-    color: PALETTE.detect,
-    transparent: true,
-    opacity: 0,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  })
-  const curtain = new THREE.Mesh(curtainGeo, curtainMat)
-  curtain.position.y = 5.4
-  scene.add(curtain)
-
-  // 扩散圆环：从果园中心向外扩散的地面圆环，形成立体扫描感
-  const rippleGeo = new THREE.RingGeometry(0.96, 1.04, 64)
-  const rippleMat = new THREE.MeshBasicMaterial({
-    color: PALETTE.detect,
-    transparent: true,
-    opacity: 0,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  })
-  const ripple = new THREE.Mesh(rippleGeo, rippleMat)
-  ripple.rotation.x = -Math.PI / 2
-  ripple.position.y = 0.08
-  scene.add(ripple)
-
-  // 扫描点阵：果园上方若干荧绿小点，模拟立体采样
-  const dots = new THREE.Group()
-  for (let i = 0; i < 18; i += 1) {
-    const dotGeo = new THREE.SphereGeometry(0.09, 6, 6)
-    const dotMat = new THREE.MeshBasicMaterial({ color: PALETTE.detect, transparent: true, opacity: 0 })
-    const dot = new THREE.Mesh(dotGeo, dotMat)
-    const a = (i / 18) * Math.PI * 2
-    dot.position.set(Math.cos(a) * 14, 1.2 + Math.sin(i * 1.7) * 1.6, Math.sin(a) * 14)
-    dots.add(dot)
-  }
-  scene.add(dots)
+  /* ---------- 立体扫描（已移除：用户反馈大块绿屏扫描幕布观感不佳） ----------
+   * 原 curtain / ripple / dots 三件套全部删除,监测中不再有绿幕扫过果园。 */
 
   /* ---------- 尺寸自适应 ---------- */
+  const _drawSize = new THREE.Vector2()
   function resize() {
     const parent = canvas.parentElement || canvas
     const w = parent.clientWidth || window.innerWidth
     const h = parent.clientHeight || window.innerHeight
     renderer.setSize(w, h, false)
     composer.setSize(w, h)
+    renderer.getDrawingBufferSize(_drawSize)
+    tiltPass.uniforms.uRes.value.copy(_drawSize)
     camera.aspect = w / Math.max(h, 1)
     camera.updateProjectionMatrix()
   }
@@ -470,7 +555,6 @@ export function createOrchardScene(canvas, options = {}) {
   const clock = new THREE.Clock()
   let rafId = 0
   let disposed = false
-  let scanProgress = 0
 
   /** 由外部注入的最新状态 */
   const visual = {
@@ -726,6 +810,10 @@ export function createOrchardScene(canvas, options = {}) {
       changeRotation(false)
       cameraFlight = null
     })
+    // 影院模式下用户一旦触碰画布即接管视角(暂停长镜头)
+    const takeover = () => { if (cinema.playing) stopCinema() }
+    canvas.addEventListener('pointerdown', takeover)
+    canvas.addEventListener('wheel', takeover, { passive: true })
   }
   bindUserControl()
 
@@ -742,7 +830,8 @@ export function createOrchardScene(canvas, options = {}) {
   /** 按任务汇总落鸟(物种×峰值,「一检一记」口径):
    *  - 超过 MAX_BIRDS 时按比例缩放,每物种至少保留 1 只;
    *  - 有 bbox 的物种按抓拍中心定位,同物种多只横向排开;无 bbox 的在果园内随机散布。 */
-  function adoptFromSummary(entries) {
+  function adoptFromSummary(entries, internal = false) {
+    if (cinema.locked && !internal) return occupants.length
     occupants.length = 0
     noRespawn = false
     const list = (entries || []).filter((e) => e && e.species && (e.peak || 0) > 0)
@@ -873,7 +962,7 @@ export function createOrchardScene(canvas, options = {}) {
       b.bob += dt * (2.2 + panic * 4)
       const x = Math.cos(b.angle) * b.radius * (1 + panic * 0.35) + (b.offsetX || 0)
       const z = Math.sin(b.angle) * b.radius * 0.72 * (1 + panic * 0.35) + (b.offsetZ || 0)
-      const y = b.height + Math.sin(b.bob) * 0.55 + panic * 2.2
+      const y = b.height + Math.sin(b.bob) * 0.55 + panic * 1.2
       b.mesh.position.set(x, y, z)
 
       // 朝向飞行切线方向
@@ -920,22 +1009,19 @@ export function createOrchardScene(canvas, options = {}) {
     })
   }
 
+  let sweepTime = 0
   function updateDevices(dt, elapsed) {
-    // 摄像头
-    const { led, cone, coneMat } = camRig.userData
+    const { led, head } = camRig.userData
     if (visual.running) {
+      sweepTime += dt
+      head.rotation.y = Math.sin(sweepTime * .30) * .93
+      head.rotation.z = -.09 + Math.sin(sweepTime * .16) * .065
       led.material.color.setHex(0xd3e856)
-      coneMat.opacity = 0.06 + Math.sin(elapsed * 1.6) * 0.022
     } else if (visual.offline) {
       led.material.color.setHex(0x9c5546)
-      coneMat.opacity = 0.02
     } else {
       led.material.color.setHex(0x56753f)
-      coneMat.opacity = 0.028
     }
-    // 云台反复扫掠果园（巡逻式监测），底座朝向固定
-    camRig.rotation.y = -Math.PI / 3.1
-    camRig.userData.head.rotation.y = Math.sin(elapsed * 0.22) * 1.05
 
     // 驱鸟器声波：方式含声学（acoustic/both）时才点亮;夜间波纹更亮更远
     const { led: dled, waves, controlScreen: acousticScreen } = deterrent.userData
@@ -948,8 +1034,10 @@ export function createOrchardScene(canvas, options = {}) {
         return
       }
       const t = (elapsed * 0.85 + phase) % 1
-      mesh.scale.setScalar(0.8 + t * (visual.night ? 6.4 : 5.2))
-      mat.opacity = Math.min(1, (1 - t) * (visual.night ? 0.8 : 0.55))
+      // 影院驱离段把声波环推得更大更亮,让"设备驱离"这一拍看得清楚
+      const boost = cinema.locked ? 1.85 : 1
+      mesh.scale.setScalar((0.8 + t * (visual.night ? 6.4 : 5.2)) * boost)
+      mat.opacity = Math.min(1, (1 - t) * (visual.night ? 0.8 : 0.55) * (cinema.locked ? 1.5 : 1))
     })
 
     // 红外驱鸟器：方式含红外（infrared/both）时才点亮束流;夜间束流增强
@@ -974,54 +1062,241 @@ export function createOrchardScene(canvas, options = {}) {
       ir.beamMat.opacity = 0
     }
 
-    // 立体扫描：监测中扫描幕布扫过 + 圆环扩散 + 点阵呼吸
-    if (visual.running) {
-      scanProgress = (scanProgress + dt * 0.22) % 1
+    // 立体扫描已移除(见场景构建处的说明):监测中不再有绿幕扫过果园
+  }
 
-      // 扫描幕布：沿 z 轴往复扫过果园
-      const cz = -16 + scanProgress * 32
-      curtain.position.z = cz
-      curtainMat.opacity = 0.10 + Math.sin(scanProgress * Math.PI) * 0.06
+  /* ---------- 一镜到底「无人机长镜头」影院 rigs ----------
+   * 关键帧表:每个节点带明确的 u(归一化故事进度),u 与构图严格对应;
+   * 相邻关键帧之间用 smoothstep 缓动插值,保证不剪断、不变速突变;
+   * 故事时钟把 检测→告警→确认→驱离→惊飞→归档 编排成连续镜头;
+   * 用户拖拽即接管(暂停影院),可 scrub / 重播。 */
+  const CINEMA_DURATION = 36
+  /* u 值即"这一拍在时间轴上的位置"。驱离段(0.34~0.66)刻意拉长到 ~11.5 秒。 */
+  const CAMERA_KEYS = [
+    // u,    位置,                      注视点,                     备注
+    { u: 0.00, p: [-4.2, 2.3, 3.0], l: [-3.0, 2.1, 1.6] },        // 微距贴叶
+    { u: 0.08, p: [-2.0, 6.5, 11.0], l: [0, 2.4, 0] },            // 穿冠拉升揭示
+    { u: 0.16, p: [-15.0, 6.0, 12.5], l: [-10.1, 4.6, 6.2] },     // 横移摄像头杆
+    { u: 0.26, p: [-6.0, 9.5, 14.0], l: [0, 4.0, 0] },            // 抬升脱离树冠
+    { u: 0.34, p: [23.0, 13.5, 9.0], l: [11.5, 3.6, -2] },        // 驱离起点:园外高处俯看设备
+    { u: 0.44, p: [22.0, 14.5, -11.0], l: [11.5, 3.6, -2] },      // 环绕设备:声波环完整可见
+    { u: 0.54, p: [18.0, 17.0, -22.0], l: [9.0, 5.0, -2] },       // 正南俯视:设备 + 鸟群同框
+    { u: 0.62, p: [6.0, 18.0, -24.0], l: [5.0, 5.2, 0.0] },       // 西南:鸟群被推离轨迹
+    { u: 0.66, p: [-2.0, 18.0, -20.0], l: [3.0, 5.0, 0.0] },      // 收拢:仍压低视线看树冠层
+    { u: 0.76, p: [2.0, 17.0, 2.0], l: [1.0, 5.0, 0.0] },         // 惊飞段:视线贴着树冠层
+    { u: 1.00, p: overviewEye.toArray(), l: overviewTarget.toArray() }, // 大全景落幅
+  ]
+  const cinema = { playing: false, u: 0, lastBeat: -1, look: true, locked: false }
+  const _cPos = new THREE.Vector3()
+  const _cLook = new THREE.Vector3()
+  /** 关键帧插值:u 落在哪两个节点之间,用 smoothstep 缓动过渡(无位移突跳) */
+  function sampleKeys(u) {
+    let i = 0
+    while (i < CAMERA_KEYS.length - 2 && u > CAMERA_KEYS[i + 1].u) i += 1
+    const a = CAMERA_KEYS[i]
+    const b = CAMERA_KEYS[i + 1]
+    const span = b.u - a.u
+    let t = span > 0 ? (u - a.u) / span : 1
+    t = Math.max(0, Math.min(1, t))
+    t = t * t * (3 - 2 * t)   // smoothstep:起收都缓
+    _cPos.set(a.p[0] + (b.p[0] - a.p[0]) * t, a.p[1] + (b.p[1] - a.p[1]) * t, a.p[2] + (b.p[2] - a.p[2]) * t)
+    _cLook.set(a.l[0] + (b.l[0] - a.l[0]) * t, a.l[1] + (b.l[1] - a.l[1]) * t, a.l[2] + (b.l[2] - a.l[2]) * t)
+  }
+  /* 故事节拍阈值(u) —— 驱离段落占 ~0.30 的时长(约 11s),刻意让"设备驱离"停留更久:
+   * 0.00 开场微距 / 0.08 检测落鸟 / 0.22 告警 / 0.34 设备启动 /
+   * 0.34~0.66 驱离长镜头(声波环 + 红外束 + 鸟群抵抗) / 0.66 惊飞 / 0.84 归档平静 */
+  const BEATS = [0.0, 0.08, 0.22, 0.34, 0.66, 0.84]
+  /* 驱离段内的"波次"时刻:每次波次推一波鸟,形成多次驱离的拟真节奏 */
+  const REPEL_WAVES = [0.40, 0.48, 0.56, 0.64]
+  const cinemaState = { wave: -1 }
+  function cinemaBeat(u) {
+    let b = 0
+    for (let i = 0; i < BEATS.length; i += 1) if (u >= BEATS[i]) b = i
+    return b
+  }
+  function applyStory(u) {
+    const beat = cinemaBeat(u)
+    if (beat !== cinema.lastBeat) {
+      cinema.lastBeat = beat
+      if (beat === 1) {
+        // 检测触发:落鸟 + 检测框
+        visual.running = true
+        adoptFromSummary([
+          { species: '珠颈斑鸠', peak: 3 },
+          { species: '树麻雀', peak: 2 },
+        ], true)
+      } else if (beat === 2) {
+        // 告警:标记 + 热区 + 闪现
+        visual.alarms = [{ id: 'cinema-a1', species: '珠颈斑鸠', count: 3, confidence: 0.91, bbox: [430, 240, 530, 300] }]
+        updateHeatZones(visual.alarms)
+        spawnAlarmFlash(0, 0)
+      } else if (beat === 3) {
+        // 确认驱离:设备发光 + 声波环 + 红外束(此后 0.34~0.66 是"驱离长镜头")
+        visual.executing = true
+        visual.repelMode = 'both'
+        visual.offline = false
+        scareBoost = 0.35
+        cinemaState.wave = -1
+      } else if (beat === 4) {
+        // 惊飞:boids 群飞离场
+        disperse(1)
+      } else if (beat === 5) {
+        // 归档:恢复平静
+        visual.executing = false
+        visual.alarms = []
+        visual.running = false
+        updateHeatZones([])
+      }
+    }
+    // 驱离段内的多波次:每次波次惊起一波鸟(保留至少 1 只留到惊飞段),节奏更像真实驱离
+    if (beat === 3) {
+      for (let i = 0; i < REPEL_WAVES.length; i += 1) {
+        if (u >= REPEL_WAVES[i] && cinemaState.wave < i) {
+          cinemaState.wave = i
+          if (occupants.length > 1) {
+            scareBoost = 1
+            const slot = birds[occupants.length - 1]
+            if (slot && slot.mesh.visible) spawnFlee(slot.mesh.position.clone())
+            occupants.pop()
+          }
+        }
+      }
+    }
+  }
+  function cinemaFrame(dt) {
+    if (!cinema.playing) return
+    // 用真实墙钟推进故事时钟:低帧率设备上动画不会拖慢(只是帧数少,时间照走)
+    if (!cinema.startedAt) cinema.startedAt = performance.now()
+    const wall = (performance.now() - cinema.startedAt) / 1000
+    cinema.u = Math.min(1, wall / CINEMA_DURATION)
+    applyStory(cinema.u)
+    sampleKeys(cinema.u)
+    // 镜头不追鸟:保持关键帧固定构图,鸟自己低空掠飞出画面(用户要求)
+    camera.position.copy(_cPos)
+    controls.target.copy(_cLook)
+    camera.lookAt(_cLook)
+    // 驱离段镜头微压:靠近设备时把清晰带压窄(移轴"凑近看"的手感)
+    const repelZone = cinema.u > 0.34 && cinema.u < 0.66
+    const bandTarget = repelZone ? 0.105 : 0.16
+    tiltPass.uniforms.uBand.value += (bandTarget - tiltPass.uniforms.uBand.value) * Math.min(1, dt * 2.4)
+    // rack-focus:清晰带随节拍微移,模拟换焦点;驱离段锁定在设备上
+    const centerTarget = repelZone ? 0.52 : 0.5 + Math.sin(cinema.u * Math.PI * 3) * 0.06
+    tiltPass.uniforms.uCenter.value += (centerTarget - tiltPass.uniforms.uCenter.value) * Math.min(1, dt * 3)
+    if (cinema.u >= 1) cinema.playing = false
+  }
+  function playCinema() {
+    cinema.playing = true
+    cinema.locked = true
+    cinema.u = 0
+    cinema.startedAt = performance.now()
+    cinema.lastBeat = -1
+    cameraFlight = null
+    changeRotation(false)
+    controls.enabled = false
+    occupants.length = 0
+    for (const f of fleeBirds) { f.active = false; f.mesh.visible = false }
+    noRespawn = false
+    scareBoost = 0
+    visual.alarms = []
+    visual.executing = false
+    updateHeatZones([])
+    tiltPass.uniforms.uBlur.value = 3.4
+    tiltPass.uniforms.uVignette.value = 0.42
+    tiltPass.uniforms.uBand.value = 0.16
+    tiltPass.uniforms.uCenter.value = 0.52
+  }
+  function stopCinema() {
+    cinema.playing = false
+    cinema.locked = false
+    controls.enabled = true
+    tiltPass.uniforms.uBlur.value = 1.0
+    tiltPass.uniforms.uVignette.value = 0.16
+    tiltPass.uniforms.uCenter.value = 0.52
+    controls.update()
+  }
+  function scrubCinema(u) {
+    cinema.u = Math.max(0, Math.min(1, u))
+    cinema.locked = true
+    const was = cinema.playing
+    cinema.playing = true
+    // 从 0 重放到目标进度:保证拖动进度条时每一拍的副作用都按顺序补齐(落鸟/告警/驱离/惊飞)
+    cinema.lastBeat = -1
+    cinemaState.wave = -1
+    occupants.length = 0
+    // 清空上一轮逃散鸟,scrub 重放时从干净状态重新起飞
+    for (const f of fleeBirds) { f.active = false; f.mesh.visible = false }
+    noRespawn = false
+    scareBoost = 0
+    visual.alarms = []
+    visual.executing = false
+    visual.running = false
+    updateHeatZones([])
+    const steps = 240
+    for (let i = 0; i <= steps; i += 1) {
+      const t = (i / steps) * cinema.u
+      applyStory(t)
+    }
+    cinema.playing = was
+    // scrub 后把故事时钟对齐到该进度,继续播放时从当前位置顺延(不跳回开头)
+    cinema.startedAt = performance.now() - cinema.u * CINEMA_DURATION * 1000
+    sampleKeys(cinema.u)
+    camera.position.copy(_cPos)
+    controls.target.copy(_cLook)
+    camera.lookAt(_cLook)
+  }
 
-      // 扩散圆环：从中心向外扩散，循环
-      const rippleT = (elapsed * 0.35) % 1
-      ripple.scale.setScalar(0.5 + rippleT * 22)
-      rippleMat.opacity = (1 - rippleT) * 0.22
-
-      // 点阵呼吸：模拟立体采样点
-      dots.children.forEach((dot, i) => {
-        dot.material.opacity = 0.25 + Math.sin(elapsed * 2.4 + i * 0.7) * 0.2
-        dot.position.y = 1.2 + Math.sin(elapsed * 1.3 + i * 0.9) * 1.6
-      })
-    } else {
-      curtainMat.opacity = 0
-      rippleMat.opacity = 0
-      dots.children.forEach((dot) => { dot.material.opacity = 0 })
+  /* ---------- 自适应分辨率:保帧率流畅 ---------- */
+  const basePixelRatio = Math.min(window.devicePixelRatio, compactDevice ? 1.25 : 1.75)
+  let perfEMA = 16
+  let perfFrames = 0
+  let currentPR = basePixelRatio
+  function adaptResolution(frameMs) {
+    perfEMA += (frameMs - perfEMA) * 0.08
+    perfFrames += 1
+    if (perfFrames < 60) return
+    perfFrames = 0
+    let next = currentPR
+    if (perfEMA > 22 && currentPR > basePixelRatio * 0.6) next = Math.max(basePixelRatio * 0.6, currentPR - 0.25)
+    else if (perfEMA < 14 && currentPR < basePixelRatio) next = Math.min(basePixelRatio, currentPR + 0.25)
+    if (next !== currentPR) {
+      currentPR = next
+      renderer.setPixelRatio(currentPR)
+      composer.setPixelRatio(currentPR)
+      resize()
     }
   }
 
   function loop() {
     if (disposed) return
     rafId = requestAnimationFrame(loop)
-    const dt = Math.min(clock.getDelta(), 0.05)
+    const rawDt = clock.getDelta()
+    const dt = Math.min(rawDt, 0.05)
     const elapsed = clock.elapsedTime
     if (document.hidden) return
+    const frameStart = performance.now()
 
-    // 不再自动操控相机，视角完全由用户掌握
-    if (cameraFlight) {
+    if (cinema.playing) {
+      cinemaFrame(dt)
+    } else if (cameraFlight) {
       const alpha = 1 - Math.exp(-dt * 5)
       camera.position.lerp(flightPosition, alpha)
       controls.target.lerp(flightTarget, alpha)
       if (camera.position.distanceTo(flightPosition) < 0.02) cameraFlight = null
+      controls.update()
+    } else {
+      controls.update()
     }
-    controls.update()
     updateBirds(dt, elapsed)
     updateFleeBirds(dt)
     updateCrew(elapsed)
     updateDevices(dt, elapsed)
+    tiltPass.uniforms.uTime.value = elapsed
     composer.render()
+    adaptResolution(performance.now() - frameStart)
   }
 
+  // 预编译着色器,避免首帧卡顿
+  if (renderer.compileAsync) renderer.compileAsync(scene, camera).catch(() => {})
   loop()
   if (onReady) onReady({ scene, camera, renderer, controls })
 
@@ -1029,6 +1304,13 @@ export function createOrchardScene(canvas, options = {}) {
   const api = {
     /** 注入最新业务状态 */
     setState({ running, detections, alarms, executing, offline, detTime, snapshots, server, ticket, repelMode, crewPhase }) {
+      // 影院播放期间由故事时钟独占视觉状态,外部快照不得覆盖(否则落鸟被清、驱离被打断)
+      if (cinema.locked) {
+        if (server) captureCtx.server = server
+        if (ticket) captureCtx.ticket = ticket
+        if (snapshots) snapTable = snapshots
+        return
+      }
       visual.running = !!running
       visual.detections = Array.isArray(detections) ? detections : []
       visual.alarms = Array.isArray(alarms) ? alarms : []
@@ -1104,8 +1386,9 @@ export function createOrchardScene(canvas, options = {}) {
         })),
       }
     },
-    /** 清空居留鸟群（重新开始检测时调用） */
+    /** 清空居留鸟群（重新开始检测时调用;影院播放中不打断故事） */
     clearOccupants() {
+      if (cinema.locked) return
       occupants.length = 0
       noRespawn = false
       scareBoost = 0
@@ -1137,10 +1420,36 @@ export function createOrchardScene(canvas, options = {}) {
     },
     /** 重置视角（回到俯瞰全景，保留环绕选择） */
     resetView() {
-      flightPosition.set(34, 30, 50)
-      flightTarget.set(0, 1.45, 0)
+      flightPosition.copy(overviewEye)
+      flightTarget.copy(overviewTarget)
       cameraFlight = true
     },
+    viewFromOrchard() {
+      changeRotation(false)
+      flightPosition.set(-6.5, 3.4, 14)
+      flightTarget.set(-25, 1.45, -4)
+      cameraFlight = true
+    },
+    focusDevice(id) {
+      const rig = { camera: camRig, acoustic: deterrent, infrared }[id]
+      if (!rig) return
+      changeRotation(false)
+      flightTarget.copy(rig.position)
+      flightTarget.y += id === 'camera' ? 4.3 : 2.8
+      flightPosition.copy(flightTarget)
+      flightPosition.x += id === 'camera' ? -7 : 8
+      flightPosition.y += 3.4
+      flightPosition.z += 6
+      cameraFlight = true
+    },
+    /** 影院:播放一镜到底流程长镜头 */
+    playCinema() { playCinema() },
+    /** 影院:退出长镜头,交还视角 */
+    stopCinema() { stopCinema() },
+    /** 影院: scrub 到归一化进度 0~1 */
+    scrubCinema(u) { scrubCinema(u) },
+    /** 影院状态(供 HUD 进度条/按钮) */
+    cinemaState() { return { playing: cinema.playing, u: cinema.u, duration: CINEMA_DURATION } },
     /** 聚焦某个点（演示用：聚焦大门 / 设备等） */
     /** 定位到某条检测记录(按 bbox 映射场景坐标,与 updateBirds 同一公式) */
     focusDetection(bbox, species) {

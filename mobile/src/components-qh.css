@@ -8,13 +8,19 @@
 
 /* ===== 页头 ===== */
 .qh-page-title { font-family:var(--font-sans); font-size:var(--text-title); font-weight:700; color:var(--ink-900); line-height:var(--leading-tight); letter-spacing:1px; }
-.qh-page-subtitle { font-size:var(--text-base); color:var(--ink-400); }
+.qh-page-subtitle { font-size:var(--text-base); color:var(--ink-600); font-weight:700; }
 .qh-header { display:flex; justify-content:space-between; align-items:center; }
 .qh-header__brand { display:flex; flex-direction:column; gap:3px; }
 .qh-header__row { display:flex; align-items:center; gap:8px; }
 .qh-appname { font-size:16px; font-weight:700; color:var(--ink-900); letter-spacing:1px; }
 .qh-mvp { padding:3px 7px; border:1.5px solid var(--accent); background:var(--accent); color:var(--accent-fg); font-family:var(--font-num); font-size:var(--text-2xs); font-weight:700; letter-spacing:var(--tracking-caps); }
-.qh-site { font-size:var(--text-sm); color:var(--ink-400); }
+.qh-site { font-size:var(--text-sm); color:var(--ink-600); font-weight:700; }
+:root[data-theme="b1bit"] .qh-page-subtitle,
+:root[data-theme="b1bit"] .qh-site,
+:root[data-theme="b1bit"] .qh-srcrow__info,
+:root:not([data-theme]) .qh-page-subtitle,
+:root:not([data-theme]) .qh-site,
+:root:not([data-theme]) .qh-srcrow__info { background:var(--surface-card); padding:1px 6px; align-self:flex-start; }
 .qh-iconbtn { width:40px; height:40px; padding:0; background:var(--surface-card); border:2px solid var(--ink-900); border-radius:0; color:var(--ink-900); box-shadow:2px 2px 0 var(--shadow-ink); display:flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0; }
 .qh-iconbtn:active { transform:translate(2px,2px); box-shadow:none; }
 .qh-iconbtn.is-open { background:var(--accent); border-color:var(--accent); color:var(--accent-fg); }
@@ -171,7 +177,7 @@
 .qh-subtab.is-active .qh-subtab__bar { background:var(--ink-900); }
 
 /* ===== 区块标签 / 文件夹行 ===== */
-.qh-sectionlabel { font-size:var(--text-sm); color:var(--ink-400); font-weight:700; letter-spacing:var(--tracking-caps); }
+.qh-sectionlabel { font-size:var(--text-sm); color:var(--ink-700); font-weight:700; letter-spacing:var(--tracking-caps); background:var(--surface-card); padding:2px 7px; align-self:flex-start; border:1px solid var(--ink-900); }
 .qh-folder { display:flex; align-items:center; gap:10px; padding:10px; background:var(--surface-card); border:2px solid var(--ink-900); box-shadow:2px 2px 0 var(--shadow-ink); }
 .qh-folder__info { flex:1; display:flex; flex-direction:column; gap:2px; }
 .qh-folder__name { font-size:var(--text-md); font-weight:700; color:var(--ink-900); }
@@ -203,7 +209,7 @@
 .qh-resultcard__info { display:flex; flex-direction:column; gap:2px; }
 .qh-resultcard__title { font-size:var(--text-sm); font-weight:700; color:var(--ink-900); }
 .qh-resultcard__desc { font-size:var(--text-xs); color:var(--ink-500); }
-.qh-note { text-align:center; font-size:var(--text-xs); color:var(--ink-300); }
+.qh-note { text-align:center; font-size:var(--text-xs); color:var(--ink-500); }
 .qh-shortcut { display:flex; align-items:center; justify-content:center; gap:5px; font-size:var(--text-sm); font-weight:700; color:var(--ink-400); cursor:pointer; }
 
 /* ===== 检测档案卡 ===== */
@@ -500,9 +506,9 @@
    登录/注册/找回(AuthView)
    ========================================================================== */
 .qh-auth-tabs { display:flex; border:2px solid var(--ink-900); background:var(--surface-card); }
-.qh-auth-tabs span { flex:1; text-align:center; padding:9px 0; font-size:13px; font-weight:700; letter-spacing:3px; color:var(--ink-400); cursor:pointer; }
-.qh-auth-tabs span + span { border-left:2px solid var(--ink-900); }
-.qh-auth-tabs .on { background:var(--accent); color:var(--accent-fg); }
+.qh-auth-tabs > span, .qh-auth-tabs > uni-text, .qh-auth-tabs > text { flex:1; text-align:center; padding:9px 0; font-size:13px; font-weight:700; letter-spacing:3px; color:var(--ink-500); cursor:pointer; }
+.qh-auth-tabs > span + span, .qh-auth-tabs > uni-text + uni-text, .qh-auth-tabs > text + text { border-left:2px solid var(--ink-900); }
+.qh-auth-tabs .on, .qh-auth-tabs .on span { background:var(--accent); color:var(--accent-fg); }
 .qh-auth-lbl { font-size:11px; font-weight:700; color:var(--ink-400); letter-spacing:1px; margin:10px 0 5px; }
 .qh-auth-banner { background:var(--warn-bg); color:var(--warn-fg); border:2px solid var(--ink-900); font-family:var(--font-num); font-weight:700; font-size:12px; padding:8px 10px; text-align:center; letter-spacing:1px; }
 .qh-auth-code { display:flex; align-items:center; min-height:44px; padding:0 0 0 12px; background:var(--surface-card); border:2px solid var(--ink-900); font-size:13px; }

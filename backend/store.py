@@ -60,7 +60,7 @@ class Store:
             self.db.execute('ALTER TABLE videos ADD COLUMN sha256 TEXT')
         self.db.execute('CREATE INDEX IF NOT EXISTS video_sha256 ON videos(sha256)')
         columns = {r[1] for r in self.db.execute('PRAGMA table_info(tasks)')}
-        for name, kind in [('video_id','TEXT'),('duration','REAL DEFAULT 0'),('progress','REAL DEFAULT 0'),('result_ready','INTEGER DEFAULT 0')]:
+        for name, kind in [('video_id','TEXT'),('duration','REAL DEFAULT 0'),('progress','REAL DEFAULT 0'),('result_ready','INTEGER DEFAULT 0'),('fruit_zone','TEXT')]:
             if name not in columns:
                 self.db.execute(f'ALTER TABLE tasks ADD COLUMN {name} {kind}')
         if 'last_video_time' not in {r[1] for r in self.db.execute('PRAGMA table_info(alarms)')}:
@@ -249,7 +249,7 @@ class Store:
             db.execute('UPDATE settings SET value=? WHERE id=1', (json.dumps(config),))
         return config
 
-    def alarm(self, task_id, species, count, confidence, snapshot, video_time, frame_id, cooldown, now=None, video_clock=False, bbox=None, user_id=None):
+    def alarm(self, task_id, species, count, confidence, snapshot, video_time, frame_id, cooldown, now=None, video_clock=False, bbox=None, user_id=None, manual_review=False):
         now = now if now is not None else time.time()
         with self.tx() as db:
             old = db.execute('SELECT * FROM alarms WHERE task_id=? AND species=? ORDER BY last_seen DESC LIMIT 1', (task_id, species)).fetchone()
@@ -268,7 +268,7 @@ class Store:
             db.execute('INSERT INTO alarms(id,task_id,site,species,count,confidence,at,last_seen,hits,status,snapshot,video_time,frame_id,last_video_time,bbox,user_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                        (aid, task_id, '东区 · CAM 01', species, count, confidence, now, now, 1, 'new', snapshot, video_time, frame_id, video_time, bbox_json, user_id))
             self.event(db, 'detection', aid, f'检测到{species}，画面中 {count} 只', user_id=user_id)
-            rule = self._match_rules(db, now, user_id)
+            rule = None if manual_review else self._match_rules(db, now, user_id)
             if rule:
                 self._fire_automation(db, rule, aid, now, '自动响应')
             return aid, True

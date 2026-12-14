@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FruitZonePicker from './FruitZonePicker.vue'
 // B 主题视频工作区(预览批次 docs/ui-flow/monitor.html 方案):
 // 未选视频态=拍摄指引卡;检测完成态=本次汇总卡(N 种 · M 只 + 物种分布),一键进记录 / 3D 复现;
 // 「使用演示视频」零后端(monitor/start 不带 video_id 时服务端自动注册演示录像)。
@@ -72,7 +73,7 @@ function demoStart() { ws.selected.value = null; void ws.start() }
 
   <view class="qh-srcrow">
     <view class="qh-srcrow__info">
-      <text class="qh-srcrow__name">{{ ws.selected.value?.name || '服务器演示录像' }}</text>
+      <text class="qh-srcrow__name">{{ ws.displayName.value }}</text>
       <text class="qh-srcrow__dur">{{ ws.selected.value ? `时长 ${ws.selected.value.duration.toFixed(1)} 秒` : '支持 MP4 / MOV / AVI / WebM，最大 500 MB' }}</text>
     </view>
     <button v-if="!ws.running.value && !ws.uploading.value" class="qh-btn qh-btn--secondary" :disabled="store.busy" @click="demoStart">使用演示视频</button>
@@ -81,6 +82,7 @@ function demoStart() { ws.selected.value = null; void ws.start() }
     </button>
   </view>
 
+    <FruitZonePicker />
   <!-- 上传进度 -->
   <view v-if="ws.uploading.value" class="qh-upload">
     <view class="qh-upload__top">

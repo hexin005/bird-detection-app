@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 from . import assistant as assistant_mod
 from .config import ROOT, Settings
 from .detector import NAMES
+from .bird_events import validate_zone
 from .emailer import MailSendError, send_code_mail
 from .video_pipeline import VideoPipeline, build_task_summary
 from .security import check_media, digest, hash_password, media_ticket, verify_password
@@ -63,6 +64,7 @@ class Preferences(BaseModel):
 
 class StartVideo(BaseModel):
     video_id: Optional[str] = None
+    fruit_zone: Optional[tuple[float, float, float, float]] = None
 
 
 class RuleIn(BaseModel):
@@ -187,6 +189,7 @@ def create_app(settings=None):
     store = Store(settings)
     store.recover()
     monitor = VideoPipeline(settings, store)
+    demo_video_path = str(settings.video_path)
     species_dir = settings.data_dir / 'species'
     species_dir.mkdir(parents=True, exist_ok=True)
     species_names = frozenset(NAMES.values())
@@ -501,7 +504,37 @@ def create_app(settings=None):
 
     @app.post('/api/monitor/start')
     def start(body: Optional[StartVideo] = None, user=Depends(auth)):
+        if body and body.fruit_zone is not None:
+            try:
+                zone = validate_zone(body.fruit_zone)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            return monitor.start(body.video_id, user[1], zone)
         return monitor.start(body.video_id if body else None, user[1])
+
+    @app.get('/api/video-preview/{source}')
+    def video_preview(source: str, sid: str = Depends(media_auth)):
+        path = demo_video_path
+        if source != 'demo':
+            rows = store.rows('SELECT path FROM videos WHERE id=? AND (user_id=? OR user_id IS NULL)',
+                              (source, uid_of_sid(sid)))
+            if not rows:
+                raise HTTPException(404, '视频不存在或无权查看')
+            path = rows[0]['path']
+        cap = cv2.VideoCapture(path)
+        try:
+            ok, frame = cap.read()
+            if not ok:
+                raise HTTPException(422, '无法读取视频首帧')
+            h, w = frame.shape[:2]
+            if w > 960:
+                frame = cv2.resize(frame, (960, max(1, round(h * 960 / w))))
+            ok, jpg = cv2.imencode('.jpg', frame)
+            if not ok:
+                raise HTTPException(422, '预览图编码失败')
+            return Response(jpg.tobytes(), media_type='image/jpeg', headers={'Cache-Control': 'private'})
+        finally:
+            cap.release()
 
     @app.post('/api/videos')
     async def upload(request: Request, x_filename: str = Header(default='video.mp4'), user=Depends(auth)):

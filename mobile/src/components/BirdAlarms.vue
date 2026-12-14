@@ -5,6 +5,7 @@ import { computed, ref, watch, onMounted } from 'vue'
 import { useHost } from './host/hostContext'
 import AlarmSpeciesPicker from './host/AlarmSpeciesPicker.vue'
 import { useOrchard } from '../store'
+import { groupAlarms } from '../utils/alarmGroups'
 import type { Alarm } from '../types'
 const emit = defineEmits<{ open:[alarm:Alarm] }>()
 const store = useOrchard()
@@ -12,16 +13,21 @@ const host = useHost()
 // 物种过滤状态提升到 host(hostContext.alarmSpecies):图鉴「查看该鸟告警」等入口可外部设置
 const species = computed(() => host.alarmSpecies)
 const items = ref<Alarm[]>([])
+const allPending = ref<Alarm[]>([])
 const error = ref(''), doneError = ref(''), more = ref(false), loading = ref(false)
 const doneOpen = ref(false), doneLoading = ref(false), doneItems = ref<Alarm[]>([])
-/** 首屏只取 4 条，之后每次追 4 条 */
-const PAGE = 4
+/** 首屏按合并后的鸟群事件取 5 组，之后每次追 5 组 */
+const PAGE = 5
 let version = 0
 
 const statusLabel: Record<string,string> = { new:'待处理', processing:'执行中', handled:'已处理', ignored:'已忽略' }
 const shortTime = (v: number) => new Date(v * 1000).toLocaleString('zh-CN', { hour12:false, month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' })
-const hero = computed(() => items.value[0] || null)
-const rest = computed(() => items.value.slice(1))
+const shownCount = ref(PAGE)
+const groups = computed(() => groupAlarms(allPending.value))
+const visibleGroups = computed(() => groups.value.slice(0, shownCount.value))
+const heroGroup = computed(() => visibleGroups.value[0] || null)
+const hero = computed(() => heroGroup.value?.head || null)
+const restGroups = computed(() => visibleGroups.value.slice(1))
 
 async function load(append = false) {
   const current = ++version
@@ -32,9 +38,10 @@ async function load(append = false) {
     if (species.value) query.set('species', species.value)
     const alarms = await store.request<{items:Alarm[]}>('/alarm-list?' + query)
     if (current !== version) return
-    const shown = append ? items.value.length + PAGE : PAGE
-    items.value = alarms.items.slice(0, shown)
-    more.value = alarms.items.length > shown
+    allPending.value = alarms.items
+    shownCount.value = append ? shownCount.value + PAGE : PAGE
+    items.value = alarms.items
+    more.value = groups.value.length > shownCount.value
     if (doneOpen.value) void loadDone()
   } catch(e) {
     if (current === version) error.value = (e as Error).message
@@ -60,7 +67,7 @@ function toggleDone() {
   if (doneOpen.value && !doneItems.value.length) void loadDone()
 }
 
-watch(species, () => { items.value = []; doneItems.value = []; doneOpen.value = false; void load() })
+watch(species, () => { items.value = []; allPending.value = []; doneItems.value = []; doneOpen.value = false; void load() })
 watch(() => store.state?.counts.pending, () => { void load() })
 onMounted(() => { void load() })
 </script>
@@ -75,36 +82,48 @@ onMounted(() => { void load() })
 
   <AlarmSpeciesPicker />
 
+  <!-- 批量操作条:多条待处理时展示归并计数与全部忽略 -->
+  <view v-if="allPending.length >= 2" class="qh-card al-batch">
+    <text class="al-batch__info mono">共 {{ allPending.length }} 报 · 归并 {{ groups.length }} 个鸟群事件</text>
+    <button class="qh-btn qh-btn--secondary qh-btn--sm" :disabled="store.busy" @click="host.run(() => host.requestIgnoreMany(allPending.map(a => a.id)))">全部忽略</button>
+  </view>
+
   <!-- 最新一报:大卡 + 内联动作 -->
-  <view v-if="hero" class="qh-card al-hero is-new">
+  <view v-if="hero && heroGroup" class="qh-card al-hero is-new">
     <view class="al-hero__hd">
-      <text class="qh-badge qh-badge--new">最新一报</text>
+      <text class="qh-badge qh-badge--new">{{ heroGroup.items.length > 1 ? `最新鸟群 · 连续 ${heroGroup.items.length} 报` : '最新一报' }}</text>
       <text class="al-hero__meta mono">{{ shortTime(hero.at) }} · {{ hero.site }}</text>
     </view>
     <view class="al-hero__body" @click="emit('open', hero)">
       <image v-if="hero.snapshot" class="al-hero__thumb" :src="store.media('captures/' + hero.snapshot)" mode="aspectFill"/>
       <view v-else class="al-hero__thumb al-hero__thumb--empty"><text>♪</text></view>
       <view class="al-hero__info">
-        <text class="al-hero__title">{{ hero.species }} ×{{ hero.count }}</text>
+        <text class="al-hero__title">{{ hero.species }} ×{{ heroGroup.peak }}</text>
         <text class="al-hero__stat mono">录像 {{ hero.video_time.toFixed(1) }} 秒 · 置信 {{ (hero.confidence * 100).toFixed(0) }}%</text>
       </view>
     </view>
+    <view class="al-loop mono">
+      <text class="done">1 检测 ✓</text>
+      <text class="cur">2 待确认 ●</text>
+      <text>3 驱离</text>
+      <text>4 归档</text>
+    </view>
     <view class="al-hero__actions">
-      <view class="al-act al-act--main" @click="host.quickRepel(hero.id)">▶ 驱离</view>
-      <view class="al-act" @click="host.run(() => host.requestIgnore(hero.id))">忽略</view>
+      <view class="al-act al-act--main" @click="host.quickRepel(hero.id, heroGroup.items.slice(1).map(x => x.id))">▶ {{ heroGroup.items.length > 1 ? '整组驱离' : '驱离' }}</view>
+      <view class="al-act" @click="host.run(() => host.requestIgnoreMany(heroGroup.items.map(x => x.id)))">{{ heroGroup.items.length > 1 ? `整组忽略(${heroGroup.items.length})` : '忽略' }}</view>
     </view>
   </view>
 
-  <!-- 更早待处理:单行紧凑 -->
-  <view v-if="rest.length" class="al-sectionlabel">更早待处理 · {{ rest.length }}</view>
-  <view v-for="item in rest" :key="item.id" class="qh-card al-row" :class="{ 'is-new': item.status === 'new' }" style="cursor:pointer" @click="emit('open', item)">
-    <image v-if="item.snapshot" class="al-row__thumb" :src="store.media('captures/' + item.snapshot)" mode="aspectFill"/>
+  <!-- 更早待处理:单行紧凑(按鸟群事件归并) -->
+  <view v-if="restGroups.length" class="al-sectionlabel">更早鸟群事件 · {{ restGroups.length }}</view>
+  <view v-for="g in restGroups" :key="g.key" class="qh-card al-row" :class="{ 'is-new': g.head.status === 'new' }" style="cursor:pointer" @click="emit('open', g.head)">
+    <image v-if="g.head.snapshot" class="al-row__thumb" :src="store.media('captures/' + g.head.snapshot)" mode="aspectFill"/>
     <view v-else class="al-row__thumb al-row__thumb--empty"><text>♪</text></view>
     <view class="al-row__mid">
-      <text class="al-row__title">{{ item.species }} · {{ item.count }} 只</text>
-      <text class="al-row__meta mono">{{ shortTime(item.at) }} · {{ (item.confidence * 100).toFixed(0) }}%</text>
+      <text class="al-row__title">{{ g.head.species }} · {{ g.peak }} 只<text v-if="g.items.length > 1" class="al-row__burst mono"> · 连续{{ g.items.length }}报</text></text>
+      <text class="al-row__meta mono">{{ shortTime(g.head.at) }} · {{ (g.head.confidence * 100).toFixed(0) }}%</text>
     </view>
-    <text class="qh-badge" :class="'qh-badge--' + item.status">{{ statusLabel[item.status] }}</text>
+    <text class="qh-badge" :class="'qh-badge--' + g.head.status">{{ statusLabel[g.head.status] }}</text>
     <text class="al-chevron">›</text>
   </view>
 
@@ -139,6 +158,15 @@ onMounted(() => { void load() })
 </template>
 
 <style scoped>
+/* 批量操作条 + 闭环条 */
+.al-batch{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;margin:0 14px 8px}
+.al-batch__info{font-size:10.5px;font-weight:700;color:var(--ink-700)}
+.al-loop{display:flex;border-top:2px solid var(--ink-900);background:var(--surface-sunken)}
+.al-loop text{flex:1;text-align:center;font-size:9px;font-weight:800;padding:4px 2px;color:var(--ink-500);border-right:1px solid var(--ink-900)}
+.al-loop text:last-child{border-right:0}
+.al-loop text.done{background:var(--surface-card);color:var(--ink-900)}
+.al-loop text.cur{background:var(--ink-900);color:var(--surface-card)}
+.al-row__burst{font-size:10px;font-weight:700}
 /* 最新一报 hero */
 .al-hero{padding:0;overflow:hidden}
 .al-hero__hd{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:2px solid var(--ink-900)}

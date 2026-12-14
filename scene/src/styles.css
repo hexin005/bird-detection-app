@@ -60,7 +60,12 @@ body {
 .hud-brand {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
+  padding: 8px 14px;
+  background: rgba(6, 20, 18, 0.78);
+  border: 1px solid rgba(113, 239, 207, 0.28);
+  border-radius: 6px;
+  backdrop-filter: blur(6px);
 }
 
 .hud-brand__row {
@@ -92,9 +97,9 @@ body {
 
 .hud-brand__site {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 10.5px;
   letter-spacing: 1.5px;
-  color: rgba(165, 243, 221, 0.66);
+  color: rgba(205, 248, 235, 0.9);
 }
 
 /* 右上角状态徽标组 */

@@ -22,7 +22,12 @@ export type LibrarySpecies = { species: string; first_seen: number; last_seen: n
 export type LibraryItem = { id: string; name: string; status: string; at: number; ended_at: number | null; message: string; duration: number; progress: number; result_ready: number; video_id: string; species: LibrarySpecies[] }
 export type LibrarySummary = { tasks_total: number; birds_total: number; today_tasks: number; today_birds: number }
 export type AlarmDiag = { reason: 'no_bird' | 'low_conf' | 'short_streak' | 'merged'; max_confidence: number; threshold: number; longest_streak: number; required: number }
-export type LibraryDetail = LibraryItem & { intervals: { species: string; start: number; end: number; peak_count: number }[]; alarms: Alarm[]; stream_ready?: boolean; alarm_diag?: AlarmDiag | null }
+export type ZoneReport = {
+  baseline: { species: string; time_s: number }[]
+  area_alerts: { species: string; time_s: number }[]
+  events: { id: number; species: string; time_s: number; level: 'priority' | 'review' | 'record'; reason: string }[]
+}
+export type LibraryDetail = LibraryItem & { zone_report?: ZoneReport; intervals: { species: string; start: number; end: number; peak_count: number }[]; alarms: Alarm[]; stream_ready?: boolean; alarm_diag?: AlarmDiag | null }
 export type State = {
   alarms: Alarm[]; commands: Command[]; events: Event[];
   counts: { total: number; pending: number; completed: number }; settings: Preferences;

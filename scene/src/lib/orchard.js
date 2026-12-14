@@ -5,6 +5,7 @@
  * 自然材质与实例化植被，保留墨绿果园 + 荧绿检测框的识别色。
  */
 import * as THREE from 'three'
+import { createLandscape } from './landscape.js'
 
 /* ---------- 调色板（与 tokens.css 对应） ---------- */
 export const PALETTE = {
@@ -45,7 +46,7 @@ export function surfaceTexture(kind, repeats = 1) {
     const bottom = at(ix, iy + 1) * (1 - sx) + at(ix + 1, iy + 1) * sx
     return top * (1 - sy) + bottom * sy
   }
-  const base = kind === 'bark' ? [111, 91, 69] : kind === 'soil' ? [152, 130, 99] : kind === 'wheat' ? [178, 140, 68] : kind === 'bed' ? [86, 69, 48] : [112, 133, 77]
+  const base = kind === 'bark' ? [107, 85, 62] : kind === 'soil' ? [196, 170, 130] : kind === 'wheat' ? [179, 145, 76] : kind === 'bed' ? [114, 94, 64] : [143, 145, 85]
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const grain = (random() - .5) * 22
@@ -56,6 +57,17 @@ export function surfaceTexture(kind, repeats = 1) {
       const i = (y * size + x) * 4
       for (let c = 0; c < 3; c++) data[i + c] = Math.max(0, Math.min(255, base[c] + grain + broad + furrow + rows))
       data[i + 3] = 255
+      if (kind === 'lane') {
+        const u = (x + .5) / size
+        const bend = .018 * Math.sin(y * Math.PI / 64) + broad * .001
+        const rut = Math.min(Math.abs(u - .25 - bend), Math.abs(u - .75 - bend))
+        const wear = Math.exp(-80 * rut * rut)
+        const value = grain * .65 + broad * 2.2 + wear * 14
+        data[i] = 187 + value
+        data[i + 1] = 158 + value
+        data[i + 2] = 111 + value
+        data[i + 3] = Math.min(u, 1 - u) < .028 + .016 * broad + .001 * grain ? 0 : 255
+      }
     }
   }
   const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat)
@@ -64,7 +76,7 @@ export function surfaceTexture(kind, repeats = 1) {
   texture.magFilter = THREE.LinearFilter
   texture.minFilter = THREE.LinearMipmapLinearFilter
   texture.generateMipmaps = true
-  texture.repeat.set(repeats, repeats)
+  texture.repeat.set(kind === 'lane' ? 1 : repeats, repeats)
   texture.needsUpdate = true
   return texture
 }
@@ -74,14 +86,26 @@ let botanicalResources
 function botanics() {
   if (botanicalResources) return botanicalResources
   const bark = surfaceTexture('bark')
+  const leaf = new THREE.IcosahedronGeometry(1, 1)
+  const pos = leaf.attributes.position
+  const tones = []
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i)
+    const lobe = 1 + 0.10 * Math.sin(4 * x + z) * Math.cos(3 * z - y)
+    pos.setXYZ(i, x * lobe, y * lobe, z * lobe)
+    const light = .70 + .28 * y + .05 * Math.sin(x * 8 + z * 6)
+    tones.push(light, light, light * .96)
+  }
+  leaf.setAttribute('color', new THREE.Float32BufferAttribute(tones, 3))
+  leaf.computeVertexNormals()
   botanicalResources = {
     trunk: new THREE.CylinderGeometry(.65, 1, 1, 9, 3),
     branch: new THREE.CylinderGeometry(.3, 1, 1, 7),
-    leaf: new THREE.SphereGeometry(1, 5, 3),
+    leaf,
     fruit: new THREE.SphereGeometry(1, 8, 6),
     bark: new THREE.MeshStandardMaterial({ map: bark, roughness: .96, bumpMap: bark, bumpScale: .055 }),
-    foliage: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .84 }),
-    fruitMat: new THREE.MeshStandardMaterial({ color: 0xc47735, roughness: .64 }),
+    foliage: new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }),
+    fruitMat: new THREE.MeshStandardMaterial({ color: 0xf18b24, roughness: .78, flatShading: true }),
   }
   const resources = botanicalResources
   resources.bark.addEventListener('dispose', () => {
@@ -93,7 +117,7 @@ function botanics() {
 export function createTree(rand, scale = 1) {
   const group = new THREE.Group()
   const res = botanics()
-  const height = (2.4 + rand() * 1.4) * scale
+  const height = (2.0 + rand() * .55) * scale
   const trunkR = (.16 + rand() * .08) * scale
   const trunk = new THREE.Mesh(res.trunk, res.bark)
   trunk.scale.set(trunkR, height, trunkR)
@@ -104,8 +128,8 @@ export function createTree(rand, scale = 1) {
   const crowns = []
   for (let i = 0; i < 5; i++) {
     const angle = i * Math.PI * 2 / 5 + rand() * .4
-    const radius = (.7 + rand() * .4) * scale
-    const center = new THREE.Vector3(Math.cos(angle) * .64 * scale, height + (rand() - .25) * scale, Math.sin(angle) * .64 * scale)
+    const radius = (1.0 + rand() * .32) * scale
+    const center = new THREE.Vector3(Math.cos(angle) * .89 * scale, height + (rand() - .25) * scale, Math.sin(angle) * .89 * scale)
     crowns.push({ center, radius })
     const start = new THREE.Vector3(0, height * .65, 0)
     const delta = center.clone().sub(start)
@@ -116,8 +140,8 @@ export function createTree(rand, scale = 1) {
     branch.castShadow = true
     group.add(branch)
   }
-  // Small overlapping foliage clusters produce a broken, organic silhouette.
-  const count = 190
+  // Broad, pruned crowns with a few smaller clumps at their outer edge.
+  const count = 18
   const leaves = new THREE.InstancedMesh(res.leaf, res.foliage, count)
   const dummy = new THREE.Object3D()
   const color = new THREE.Color()
@@ -129,20 +153,31 @@ export function createTree(rand, scale = 1) {
     const horizontal = Math.sqrt(1 - vertical * vertical)
     dummy.position.copy(crown.center).add(new THREE.Vector3(Math.cos(theta) * horizontal * r, vertical * r * .85, Math.sin(theta) * horizontal * r))
     dummy.rotation.set(rand() * 2, rand() * 6, rand() * 2)
-    const leafSize = (.15 + rand() * .13) * scale
-    dummy.scale.set(leafSize * 1.5, leafSize * .6, leafSize)
+    // Five larger clusters fill the canopy. Smaller facets break up its edge.
+    const leafSize = (.46 + rand() * .20) * scale
+    if (i < crowns.length) {
+      dummy.position.copy(crowns[i].center)
+      dummy.rotation.set(0, theta, 0)
+      dummy.scale.set(crown.radius * 1.18, crown.radius * .92, crown.radius)
+    } else {
+      dummy.scale.set(leafSize * 1.3, leafSize * .8, leafSize)
+    }
     dummy.updateMatrix()
     leaves.setMatrixAt(i, dummy.matrix)
-    color.setHSL(.23 + rand() * .045, .34 + rand() * .17, .19 + rand() * .13)
+    color.setHex([0x73833e, 0x86954c, 0x748743, 0x89954b, 0x66793e][i % 5])
+      .multiplyScalar(.87 + .22 * rand())
     leaves.setColorAt(i, color)
   }
   leaves.castShadow = leaves.receiveShadow = true
   group.add(leaves)
-  const fruits = new THREE.InstancedMesh(res.fruit, res.fruitMat, 9)
-  for (let i = 0; i < 9; i++) {
+  const fruits = new THREE.InstancedMesh(res.fruit, res.fruitMat, 17)
+  for (let i = 0; i < fruits.count; i++) {
     const c = crowns[i % crowns.length]
-    dummy.position.copy(c.center).add(new THREE.Vector3((rand() - .5) * c.radius, -.35 * scale, (rand() - .5) * c.radius))
-    dummy.scale.setScalar(.08 * scale)
+    const a = Math.atan2(c.center.z, c.center.x) + (rand() - .5) * 1.9
+    const dy = -.67 + rand() * .88
+    const radius = c.radius * Math.sqrt(1 - dy * dy)
+    dummy.position.set(c.center.x + radius * Math.cos(a) * 1.13, c.center.y + dy * c.radius, c.center.z + radius * Math.sin(a))
+    dummy.scale.setScalar((.115 + .045 * rand()) * scale)
     dummy.updateMatrix()
     fruits.setMatrixAt(i, dummy.matrix)
   }
@@ -190,12 +225,50 @@ export function createGround(rand) {
   }
   geo.computeVertexNormals()
 
-  const grassTexture = surfaceTexture('grass', 24)
-  const groundMat = new THREE.MeshStandardMaterial({ map: grassTexture, roughness: 1, bumpMap: grassTexture, bumpScale: .008 })
+  const grassTexture = surfaceTexture('grass', 17)
+  const meadowTones = []
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i)
+    const patch = .5 + .23 * Math.sin(x * .28 + Math.cos(y * .37)) + .19 * Math.sin(y * .46 + x * .11)
+    meadowTones.push(.71 + .48 * patch, .77 + .23 * patch, .68 + .13 * patch)
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(meadowTones, 3))
+  const groundMat = new THREE.MeshStandardMaterial({ map: grassTexture, vertexColors: true, roughness: 1, bumpMap: grassTexture, bumpScale: .008 })
   const ground = new THREE.Mesh(geo, groundMat)
   ground.rotation.x = -Math.PI / 2
   ground.receiveShadow = true
   group.add(ground)
+  group.add(createLandscape(geo, mulberry32(8319)))
+  // Low blades in scattered tussocks follow the terrain, leaving beds,
+  // vehicle lanes and the farmyard clear. They share a single draw call.
+  const grassRandom = mulberry32(3911)
+  const blades = [], bladeColors = []
+  for (let patch = 0; patch < 2100; patch++) {
+    const x = (grassRandom() - .5) * 94, z = (grassRandom() - .5) * 94
+    const inRing = Math.abs(Math.max(Math.abs(x), Math.abs(z)) - 20.5) < 1.65
+    const inOrchardRow = Math.abs(x) < 14.4 && [-11.4, -5.6, .2, 6].some(row => Math.abs(z - row) < 1.8)
+    if (inRing || inOrchardRow || (Math.abs(x) < 2.4 && z > -18) ||
+        (x < -21 && z < -15) || (x > 20 && Math.abs(z) < 15) ||
+        (x > -8 && x < 2 && z > 15 && z < 25)) continue
+    const ix = Math.round((x / size + .5) * seg), iz = Math.round((z / size + .5) * seg)
+    const h = pos.getZ(iz * (seg + 1) + ix) - .025
+    const straw = grassRandom() > .68
+    const c = new THREE.Color(straw ? 0xb5a05a : 0x7c864b).multiplyScalar(.8 + .4 * grassRandom())
+    for (let blade = 0; blade < 8; blade++) {
+      const bx = x + (grassRandom() - .5) * .8, bz = z + (grassRandom() - .5) * .7
+      const a = grassRandom() * Math.PI, w = .034 + grassRandom() * .045
+      const dx = w * Math.cos(a), dz = w * Math.sin(a)
+      blades.push(bx - dx, h, bz - dz, bx + dx, h, bz + dz, bx + .11, h + .17 + grassRandom() * .34, bz + .08)
+      bladeColors.push(c.r * .66, c.g * .66, c.b * .66, c.r, c.g, c.b, c.r * 1.13, c.g * 1.13, c.b * 1.13)
+    }
+  }
+  const grassGeo = new THREE.BufferGeometry()
+  grassGeo.setAttribute('position', new THREE.Float32BufferAttribute(blades, 3))
+  grassGeo.setAttribute('color', new THREE.Float32BufferAttribute(bladeColors, 3))
+  grassGeo.computeVertexNormals()
+  const tussocks = new THREE.Mesh(grassGeo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }))
+  tussocks.receiveShadow = true
+  group.add(tussocks)
 
   // 果树下的耕作带让种植行列可读，草地与土壤形成柔和层次。
   const soilTexture = surfaceTexture('soil', 8)
@@ -233,8 +306,8 @@ export function createGround(rand) {
 
   // 中央土路(延长至环园路 z≈21.7)
   const roadGeo = new THREE.PlaneGeometry(3.8, 41, 1, 8)
-  const roadTexture = surfaceTexture('soil', 9)
-  const roadMat = new THREE.MeshStandardMaterial({ color: 0xe0cfac, map: roadTexture, roughness: 1, bumpMap: roadTexture, bumpScale: .008 })
+  const roadTexture = surfaceTexture('lane', 9)
+  const roadMat = new THREE.MeshStandardMaterial({ map: roadTexture, roughness: 1, alphaTest: .45 })
   const road = new THREE.Mesh(roadGeo, roadMat)
   road.rotation.x = -Math.PI / 2
   road.position.set(0, 0.035, 3.5)
@@ -273,13 +346,14 @@ export function createCamera() {
   arm.castShadow = true
   group.add(arm)
 
-  // 云台组：球机/镜头/指示灯/视野锥挂在云台上，可独立旋转反复扫掠果园
+  // 云台上的镜头与工作灯一起转动。
   const head = new THREE.Group()
   head.position.set(0.86, 5.0, 0)
 
   // 球机外壳
-  const housingGeo = new THREE.IcosahedronGeometry(0.32, 0)
-  const housing = new THREE.Mesh(housingGeo, darkMat)
+  const housingGeo = new THREE.BoxGeometry(.92, .32, .36)
+  const housing = new THREE.Mesh(housingGeo, metalMat)
+  housing.position.x = .12
   housing.castShadow = true
   head.add(housing)
 
@@ -288,33 +362,19 @@ export function createCamera() {
   const lensMat = new THREE.MeshLambertMaterial({ color: 0x1a2018 })
   const lens = new THREE.Mesh(lensGeo, lensMat)
   lens.rotation.z = Math.PI / 2
-  lens.position.set(0.24, -0.05, 0)
+  lens.position.set(0.59, -0.015, 0)
   head.add(lens)
 
   // 工作指示灯（运行时改色）
   const ledGeo = new THREE.SphereGeometry(0.055, 8, 8)
   const ledMat = new THREE.MeshBasicMaterial({ color: 0x445244 })
   const led = new THREE.Mesh(ledGeo, ledMat)
-  led.position.set(0.16, 0.22, 0)
+  led.position.set(0.48, 0.09, .18)
   head.add(led)
-
-  // 视野锥（检测范围可视化，平时低透明度）
-  const coneGeo = new THREE.ConeGeometry(4.2, 9, 16, 1, true)
-  const coneMat = new THREE.MeshBasicMaterial({
-    color: PALETTE.detect,
-    transparent: true,
-    opacity: 0.045,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  })
-  const cone = new THREE.Mesh(coneGeo, coneMat)
-  cone.rotation.z = Math.PI / 2
-  cone.position.set(4.34, -0.8, 0)
-  head.add(cone)
 
   group.add(head)
 
-  group.userData = { led, cone, coneMat, head }
+  group.userData = { led, head }
   return group
 }
 
@@ -589,9 +649,9 @@ export function createGate() {
 export function createHouse() {
   const g = new THREE.Group()
   const wallMat = new THREE.MeshLambertMaterial({ color: 0xece5d2, flatShading: true })
-  const roofMat = new THREE.MeshLambertMaterial({ color: 0x8a5a3e, flatShading: true })
+  const roofMat = new THREE.MeshLambertMaterial({ color: 0x707780, flatShading: true })
   const woodMat = new THREE.MeshLambertMaterial({ color: PALETTE.trunk, flatShading: true })
-  const glassMat = new THREE.MeshLambertMaterial({ color: 0xb9d2e2, flatShading: true })
+  const glassMat = new THREE.MeshLambertMaterial({ color: 0x566d71, flatShading: true })
   const pathMat = new THREE.MeshLambertMaterial({ color: PALETTE.path, flatShading: true })
 
   const wall = (width, height, depth, x, y, z) => {
@@ -609,11 +669,41 @@ export function createHouse() {
   wall(2.625, 2.5, 0.18, 0.8875, 1.25, 1.61)
   wall(0.95, 0.85, 0.18, -0.9, 2.075, 1.61)
 
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(2.75, 1.55, 4), roofMat)
-  roof.rotation.y = Math.PI / 4
-  roof.position.y = 3.28
-  roof.castShadow = true
-  g.add(roof)
+  const gable = new THREE.Shape()
+  gable.moveTo(-1.7, 0)
+  gable.lineTo(0, .93)
+  gable.lineTo(1.7, 0)
+  gable.closePath()
+  const attic = new THREE.Mesh(new THREE.ExtrudeGeometry(gable, {depth: 4.4, bevelEnabled: false}), wallMat)
+  attic.rotation.y = Math.PI / 2
+  attic.position.set(-2.2, 2.5, 0)
+  g.add(attic)
+  const pitch = Math.atan2(.93, 1.7)
+  for (const side of [-1, 1]) {
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(4.95, .13, 2.25), roofMat)
+    roof.rotation.x = side * pitch
+    roof.position.set(0, 3.43 - 1.09 * Math.sin(pitch), side * 1.09 * Math.cos(pitch))
+    roof.castShadow = true
+    g.add(roof)
+    for (let i = -3; i <= 3; i++) {
+      const seam = new THREE.Mesh(new THREE.BoxGeometry(.035, .045, 2.24), roofMat)
+      seam.position.set(i * .65, .078, 0)
+      roof.add(seam)
+    }
+  }
+  // Windows on the two faces seen on the approach from the southern gate.
+  for (const [x,z,angle] of [[.45,-1.72,Math.PI],[-2.22,.1,-Math.PI/2],[2.22,.1,Math.PI/2]]) {
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.18, .87, .07), woodMat)
+    frame.position.set(x, 1.48, z)
+    frame.rotation.y = angle
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(1.02, .71, .03), glassMat)
+    glass.position.z = .045
+    frame.add(glass)
+    const cross = new THREE.Mesh(new THREE.BoxGeometry(.045, .76, .035), woodMat)
+    cross.position.z = .068
+    frame.add(cross)
+    g.add(frame)
+  }
 
   const lintel = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.16, 0.16), woodMat)
   lintel.position.set(-0.9, 1.72, 1.76)

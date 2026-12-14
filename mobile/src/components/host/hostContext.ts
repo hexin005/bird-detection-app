@@ -2,9 +2,10 @@
 // 所有主题布局/页面只通过 inject(hostKey) 发语义调用,不各自持有业务状态。
 import { computed, reactive, ref } from 'vue'
 import { useOrchard } from '../../store'
-import type { Alarm, AutoRule, Command, Event, LibrarySummary, Patrol, Preferences } from '../../types'
+import type { Alarm, AutoRule, Command, Event, LibrarySummary, Patrol, Preferences, SpeciesKnowledge } from '../../types'
 import { askAssistant, assistantState, resetAssistant, stopAssistant } from '../../data/assistantStore'
 import { applyTheme, startupTheme, type ThemeId } from '../../theme'
+import { adviseRepel } from '../../utils/repelAdvisor'
 
 export type PageId = 'monitor' | 'alarms' | 'control' | 'records' | 'guide' | 'me' | 'themes' | 'analytics'
 export type RepelMode = 'acoustic' | 'infrared' | 'both'
@@ -59,6 +60,8 @@ export function createHost() {
   const page = ref<PageId>('monitor')
   const modal = ref('')
   const selectedAlarm = ref<string | null>(null)
+  /** 合并鸟群事件下附带的同组告警 ID:主告警提交驱离成功后一并归并清理,避免同群重复告警残留 */
+  const selectedExtraAlarms = ref<string[]>([])
   const mode = ref<RepelMode>('both')
   const duration = ref(5)
   const recordMode = ref('videos'), archiveTask = ref(''), archiveTime = ref(0), archiveNonce = ref(0)
@@ -82,9 +85,26 @@ export function createHost() {
   /** AI 助手三态:按钮(两者皆 false)/小窗(open)/整页(max);消息与草稿在 data/assistantStore,切态不丢 */
   const assistantOpen = ref(false)
   const assistantMax = ref(false)
+  /** 鸟类知识库缓存(用于驱离前保护物种提醒与危害分级判定,未加载时自动回落静态表) */
+  const knowledgeMap = ref<Map<string, SpeciesKnowledge>>(new Map())
 
   const s = computed(() => store.state)
   const alarm = computed(() => s.value?.alarms.find(a => a.id === detailId.value) || (fetchedAlarm.value?.id === detailId.value ? fetchedAlarm.value : null))
+  const selectedAlarmRow = computed(() => selectedAlarm.value
+    ? (s.value?.alarms.find(a => a.id === selectedAlarm.value) || (fetchedAlarm.value?.id === selectedAlarm.value ? fetchedAlarm.value : null))
+    : null)
+  const confirmAdvice = computed(() => adviseRepel({
+    alarm: selectedAlarmRow.value,
+    alarms: s.value?.alarms || [],
+    commands: s.value?.commands || [],
+    knowledge: knowledgeMap.value,
+  }))
+  const detailAdvice = computed(() => adviseRepel({
+    alarm: alarm.value,
+    alarms: s.value?.alarms || [],
+    commands: s.value?.commands || [],
+    knowledge: knowledgeMap.value,
+  }))
   const command = computed(() => s.value?.commands.find(c => c.id === detailId.value) || (fetchedCommand.value?.id === detailId.value ? fetchedCommand.value : null))
   const pending = computed(() => s.value?.alarms.filter(a => a.status === 'new') || [])
   const events = computed(() => {
@@ -176,11 +196,18 @@ export function createHost() {
     const base = (store.server || window.location.origin).replace(/\/$/, '')
     window.open(base + '/scene/' + task, '_blank')
   }
-  function handle() { selectedAlarm.value = detailId.value; modal.value = 'mConfirm' }
+  function handle() { selectedAlarm.value = detailId.value; selectedExtraAlarms.value = []; modal.value = 'mConfirm' }
   async function execute() {
+    const extras = [...selectedExtraAlarms.value]
     await store.command(duration.value, selectedAlarm.value, mode.value)
-    modal.value = ''; selectedAlarm.value = null
-    notify('已提交至模拟执行器')
+    if (extras.length) {
+      for (const id of extras) {
+        try { await store.request('/alarms/' + id + '/ignore', 'POST') } catch { /* 已处理则跳过 */ }
+      }
+      await store.sync()
+    }
+    modal.value = ''; selectedAlarm.value = null; selectedExtraAlarms.value = []
+    notify(extras.length ? `已提交驱离（并归并同群 ${extras.length} 条重复告警）` : '已提交至模拟执行器')
   }
   async function inspectEvent(e: Event) {
     const isAlarm = e.ref_id.startsWith('A')
@@ -208,6 +235,18 @@ export function createHost() {
     await store.mutate('/alarms/' + id + '/ignore')
     notify('已忽略该告警')
   }
+  /** 批量忽略(合并鸟群事件整组忽略 / 告警页一键全部忽略) */
+  async function requestIgnoreMany(ids: string[]) {
+    const unique = [...new Set(ids)].filter(Boolean)
+    if (!unique.length) return
+    if (unique.length === 1) return requestIgnore(unique[0])
+    let ok = 0
+    for (const id of unique) {
+      try { await store.request('/alarms/' + id + '/ignore', 'POST'); ok++ } catch { /* 单条已被处理不中断 */ }
+    }
+    await store.sync()
+    notify(`已批量忽略 ${ok} 条告警`)
+  }
   /** 今日检测告警数(语义=告警事件,口径见 /api/stats);供各主题 HUD/信号牌使用 */
   async function refreshToday() {
     try {
@@ -220,8 +259,31 @@ export function createHost() {
   async function loadRecordsSummary() {
     try { recordsSummary.value = await store.request<LibrarySummary>('/library/summary') } catch { recordsSummary.value = null }
   }
-  /** A1 分诊台:跳过详情直接弹确认框驱离指定告警 */
-  function quickRepel(id: string) { selectedAlarm.value = id; modal.value = 'mConfirm' }
+  /** 拉取知识库保护级别(静默兜底,失败时 repelAdvisor 使用内置逐种核实表) */
+  async function loadKnowledge() {
+    try {
+      const res = await store.request<{ items: SpeciesKnowledge[] }>('/knowledge')
+      knowledgeMap.value = new Map(res.items.map(k => [k.name, k]))
+    } catch { /* fallback to STATIC_MAP */ }
+  }
+  /** 保护物种温和驱离一键切换:仅声波 · 3秒 */
+  function applyGentleMode() {
+    mode.value = 'acoustic'
+    duration.value = 3
+  }
+  /** 防习惯化一键轮换:切到顾问推荐的方式与时长 */
+  function applyHabituationRotation() {
+    const h = confirmAdvice.value?.habituation
+    if (!h) return
+    mode.value = h.nextMode
+    duration.value = h.nextDuration
+  }
+  /** A1 分诊台:跳过详情直接弹确认框驱离指定告警(可选附带同组重复告警 ID) */
+  function quickRepel(id: string, extraIds: string[] = []) {
+    selectedAlarm.value = id
+    selectedExtraAlarms.value = extraIds
+    modal.value = 'mConfirm'
+  }
   /** 图鉴详情 → 告警页按物种过滤(过滤状态在 host.alarmSpecies,BirdAlarms watch 它自动刷新) */
   function viewSpeciesAlarms(name: string) {
     alarmSpecies.value = name
@@ -294,7 +356,7 @@ export function createHost() {
   }
   /** 未提交的确认弹窗在切主题时关闭并清理关联(切主题规则表) */
   function resetTransient() {
-    if (modal.value === 'mConfirm') { modal.value = ''; selectedAlarm.value = null }
+    if (modal.value === 'mConfirm') { modal.value = ''; selectedAlarm.value = null; selectedExtraAlarms.value = [] }
   }
   /** 切主题:ref + DOM 同步应用(全局缓存写在 applyTheme 内;账号权威偏好存服务端) */
   function setTheme(id: ThemeId) {
@@ -303,7 +365,7 @@ export function createHost() {
   }
   /** 登录/登出时的会话级清理 */
   function onTokenChange(token: string | undefined) {
-    modal.value = ''; older.value = []; selectedAlarm.value = null
+    modal.value = ''; older.value = []; selectedAlarm.value = null; selectedExtraAlarms.value = []
     historyEnd.value = false; detectionEnd.value = false
     fetchedAlarm.value = fetchedCommand.value = null
     assistantOpen.value = false
@@ -313,13 +375,13 @@ export function createHost() {
   }
 
   const host = reactive({
-    store, s, page, modal, selectedAlarm, mode, duration, detailId,
+    store, s, page, modal, selectedAlarm, selectedExtraAlarms, mode, duration, detailId,
     recordMode, archiveTask, archiveTime, archiveNonce, recordFilter,
     preferences, older, historyEnd, fetchedAlarm, fetchedCommand, theme,
-    alarm, command, pending, events, groupedEvents, remaining, offline, activeMode, tickerText, todayAlarms,
+    alarm, selectedAlarmRow, confirmAdvice, detailAdvice, command, pending, events, groupedEvents, remaining, offline, activeMode, tickerText, todayAlarms,
     rules, patrol, recordsSummary, alarmSpecies, guideSpecies, recordDate, assistantOpen, assistantMax,
-    run, nav, openAlarm, replayAlarm, settings, openScene, handle, execute, notify, requestIgnore, viewSpeciesAlarms, viewSpeciesGuide,
-    quickRepel, loadAutomation, saveRule, removeRule, savePatrol, askAIAbout, applyAdvice,
+    run, nav, openAlarm, replayAlarm, settings, openScene, handle, execute, notify, requestIgnore, requestIgnoreMany, viewSpeciesAlarms, viewSpeciesGuide,
+    quickRepel, loadAutomation, saveRule, removeRule, savePatrol, askAIAbout, applyAdvice, loadKnowledge, applyGentleMode, applyHabituationRotation,
     inspectEvent, loadHistory, loadDetectionHistory, detectionEnd, refreshToday, loadRecordsSummary, resetTransient, setTheme, onTokenChange,
   })
   return host

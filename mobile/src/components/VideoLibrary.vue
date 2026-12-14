@@ -2,12 +2,14 @@
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { useOrchard } from '../store'
 import VideoPlayer from './VideoPlayer.vue'
+import ZoneReportView from './ZoneReportView.vue'
+import type { ZoneReport } from '../types'
 type Span = {species:string;start:number;end:number;peak_count:number}
 type Archive = {id:string;name:string;status:string;at:number;duration:number;progress:number;result_ready:boolean;stream_ready?:boolean;message:string;species:{species:string;first_seen:number;peak_count:number}[];intervals?:Span[]}
 const props = defineProps<{ initialTask?:string; initialTime?:number }>()
 const store = useOrchard()
 const mode=ref('video'), species=ref(''), items=ref<Archive[]>([]), groups=ref<{species:string;videos:number}[]>([])
-const detail=ref<Archive|null>(null), seek=ref(0), error=ref(''), more=ref(false), loading=ref(false)
+const detail=ref<(Archive & { zone_report?:ZoneReport })|null>(null), seek=ref(0), error=ref(''), more=ref(false), loading=ref(false)
 const original=ref(false)
 let timer:ReturnType<typeof setInterval>|null=null, version=0
 const path=computed(()=>detail.value && (original.value || detail.value.result_ready || detail.value.stream_ready) ? `media/${detail.value.id}/${original.value?'source':detail.value.result_ready?'result.mp4':'index.m3u8'}`:'')
@@ -96,6 +98,7 @@ onBeforeUnmount(()=>{if(timer)clearInterval(timer);version++})
       </view>
 
       <VideoPlayer v-if="path" :path="path" :seek="seek"/>
+      <ZoneReportView v-if="detail.zone_report" :report="detail.zone_report" @seek="seek = $event" />
       <view v-else class="qh-callout" style="padding:12px;border-radius:12px;background:var(--surface-muted);font-size:var(--text-xs);color:var(--ink-500)">{{ detail.message }}；当前还没有可播放片段。</view>
 
       <view class="qh-btnrow">

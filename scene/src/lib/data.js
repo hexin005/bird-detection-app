@@ -58,8 +58,9 @@ export function defaultServer() {
   return `${protocol}//${hostname}${port ? ':' + port : ''}`
 }
 
-function syncFromSnapshot(data) {
+export function syncFromSnapshot(data) {
   if (!data) return
+  if (data.server_time < state.snapshot?.server_time) return
   state.snapshot = data
   const monitor = data.monitor || {}
   state.monitorStatus = monitor.status || 'idle'

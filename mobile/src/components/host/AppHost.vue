@@ -2,7 +2,7 @@
 // AppHost:稳定业务宿主。持有跨主题状态与统一语义动作,provide 给主题布局/页面;
 // 主题切换只替换布局组件,本组件不卸载 → 页面位置/上传/指令/弹窗规则可控。
 import { computed, onMounted, provide, ref, watch } from 'vue'
-import { createHost, hostKey, time, names, clock, alarmClass, notify } from './hostContext'
+import { createHost, hostKey, time, names, clock, alarmClass, notify, modeCn } from './hostContext'
 import { useWorkspace } from './useWorkspace'
 import { useOrchard } from '../../store'
 import type { Preferences } from '../../types'
@@ -34,6 +34,7 @@ async function onTokenChanged(token?: string) {
   host.onTokenChange(token)
   workspace.reset()
   if (token) {
+    void host.loadKnowledge()
     try {
       const me = await store.request<{ theme: ThemeId }>('/me')
       host.setTheme(me.theme === 'tower' || me.theme === 'pixel' ? 'b1bit' : me.theme) // setTheme 内部同步应用 DOM 与全局缓存
@@ -108,10 +109,7 @@ function updatePreference(key: 'confidence' | 'consecutive' | 'cooldown', value:
       <view class="qh-menubar">
         <svg width="16" height="13" viewBox="0 0 16 13" fill="none"><path d="M2 11V6L6 2h6l2 3v6h-3V8H5v3z" fill="currentColor"/><rect x="6" y="4" width="2" height="2" style="fill:var(--surface-card)"/></svg>
         <text class="qh-menubar__ttl">果园守护</text>
-        <text class="qh-menubar__item">文件</text>
-        <text class="qh-menubar__item">监测</text>
-        <text class="qh-menubar__item">告警</text>
-        <text class="qh-menubar__item">特效</text>
+        <text class="qh-menubar__item">个人中心</text>
         <view class="qh-menubar__right"></view>
       </view>
     </view>
@@ -189,6 +187,10 @@ function updatePreference(key: 'confidence' | 'consecutive' | 'cooldown', value:
       <view class="qh-dialog__titlerow"><text class="qh-dialog__title">告警详情</text><button class="qh-iconbtn--sm" aria-label="关闭告警详情" @click="host.modal = ''">×</button></view>
       <image class="qh-detailimg" :src="host.store.media('captures/' + host.alarm!.snapshot)" mode="aspectFill"/>
       <view class="qh-dialog__titlerow"><text class="qh-dialog__title">{{ host.alarm!.species }} · {{ host.alarm!.count }} 只</text><text :class="alarmClass(host.alarm!.status)">{{ names(host.alarm!.status) }}</text></view>
+      <view v-if="host.detailAdvice?.protection" class="eco-pill" @click="host.modal = ''; host.viewSpeciesGuide(host.alarm!.species)">
+        <text class="eco-pill__tag">生态护鸟</text>
+        <text class="eco-pill__txt">{{ host.detailAdvice.protection }} · 查看知识卡 ›</text>
+      </view>
       <view class="qh-infogrid">
         <view class="qh-infogrid__row">
           <view class="qh-infocell"><text class="qh-infocell__label">置信度</text><text class="qh-infocell__value">{{ (host.alarm!.confidence * 100).toFixed(0) }}%</text></view>
@@ -216,9 +218,40 @@ function updatePreference(key: 'confidence' | 'consecutive' | 'cooldown', value:
       </view>
       <text class="qh-dialog__title">确认执行驱离？</text>
       <text class="qh-dialog__desc">{{ host.activeMode.desc }}</text>
+
+      <!-- 保护物种提醒(既护果也护鸟) -->
+      <view v-if="host.confirmAdvice?.protection" class="eco-card">
+        <view class="eco-card__hd">
+          <text class="eco-card__badge">护鸟提醒</text>
+          <text class="eco-card__sp">{{ host.confirmAdvice.species }} · {{ host.confirmAdvice.protection }}</text>
+        </view>
+        <text class="eco-card__desc">{{ host.confirmAdvice.ecoNote }}</text>
+        <button
+          v-if="host.confirmAdvice.recommendGentle && (host.mode !== 'acoustic' || host.duration !== 3)"
+          class="eco-card__btn"
+          @click="host.applyGentleMode"
+        >切换温和驱离（仅声波 · 3 秒）</button>
+        <text v-else-if="host.confirmAdvice.recommendGentle" class="eco-card__ok mono">✓ 当前已选温和驱离（声波 · 3 秒）</text>
+      </view>
+
+      <!-- 防鸟习惯化轮换建议 -->
+      <view v-if="host.confirmAdvice?.habituation" class="eco-card eco-card--hab">
+        <view class="eco-card__hd">
+          <text class="eco-card__badge hab">防习惯化</text>
+          <text class="eco-card__sp">短期返场 {{ host.confirmAdvice.habituation.returnCount }} 次</text>
+        </view>
+        <text class="eco-card__desc">{{ host.confirmAdvice.habituation.note }}</text>
+        <button
+          v-if="host.mode !== host.confirmAdvice.habituation.nextMode || host.duration !== host.confirmAdvice.habituation.nextDuration"
+          class="eco-card__btn"
+          @click="host.applyHabituationRotation"
+        >采用轮换方案（{{ modeCn[host.confirmAdvice.habituation.nextMode] }} · {{ host.confirmAdvice.habituation.nextDuration }} 秒）</button>
+        <text v-else class="eco-card__ok mono">✓ 已采用防习惯化轮换参数</text>
+      </view>
+
       <view class="qh-confinfo">
-        <view class="qh-confinfo__row"><text class="qh-confinfo__label">执行时长</text><text class="qh-confinfo__value">{{ host.duration }} 秒 · 定时结束</text></view>
-        <view class="qh-confinfo__row"><text class="qh-confinfo__label">关联事件</text><text class="qh-confinfo__value">{{ host.selectedAlarm || '手动操作' }}</text></view>
+        <view class="qh-confinfo__row"><text class="qh-confinfo__label">执行参数</text><text class="qh-confinfo__value">{{ modeCn[host.mode] }} · {{ host.duration }} 秒 · 定时结束</text></view>
+        <view class="qh-confinfo__row"><text class="qh-confinfo__label">关联事件</text><text class="qh-confinfo__value">{{ host.selectedAlarm || '手动操作' }}<text v-if="host.selectedExtraAlarms.length">（含同群 +{{ host.selectedExtraAlarms.length }} 报）</text></text></view>
         <view class="qh-confinfo__row"><text class="qh-confinfo__label">执行设备</text><text class="qh-confinfo__value">{{ host.activeMode.device }} · {{ host.offline ? '离线' : '在线' }}</text></view>
       </view>
       <view class="qh-btnrow">
@@ -265,5 +298,83 @@ function updatePreference(key: 'confidence' | 'consecutive' | 'cooldown', value:
   border: 2px solid var(--accent);
   color: var(--accent);
   background: var(--surface-card);
+}
+/* 生态护鸟与防习惯化提醒卡 */
+.eco-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1.5px solid var(--ink-900);
+  background: var(--surface-sunken);
+  cursor: pointer;
+}
+.eco-pill__tag {
+  font-size: 9.5px;
+  font-weight: 900;
+  padding: 1px 5px;
+  background: var(--ink-900);
+  color: var(--surface-card);
+  flex-shrink: 0;
+}
+.eco-pill__txt {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink-900);
+}
+.eco-card {
+  border: 2px solid var(--ink-900);
+  background: var(--surface-sunken);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.eco-card--hab {
+  border-style: dashed;
+}
+.eco-card__hd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.eco-card__badge {
+  font-size: 9.5px;
+  font-weight: 900;
+  padding: 1px 6px;
+  background: var(--ink-900);
+  color: #f5c400;
+  flex-shrink: 0;
+}
+.eco-card__badge.hab {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.eco-card__sp {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink-900);
+  min-width: 0;
+}
+.eco-card__desc {
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--ink-700);
+}
+.eco-card__btn {
+  margin-top: 2px;
+  min-height: 30px;
+  border: 1.5px solid var(--ink-900);
+  border-radius: 0;
+  background: var(--surface-card);
+  color: var(--ink-900);
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.eco-card__ok {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--ink-700);
 }
 </style>

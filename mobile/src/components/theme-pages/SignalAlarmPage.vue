@@ -6,6 +6,7 @@ import { useHost, names, shortTime } from '../host/hostContext'
 import AlarmSpeciesPicker from '../host/AlarmSpeciesPicker.vue'
 import OdometerNum from '../host/OdometerNum.vue'
 import { useOrchard } from '../../store'
+import { groupAlarms } from '../../utils/alarmGroups'
 import type { Alarm } from '../../types'
 
 const host = useHost()
@@ -18,6 +19,7 @@ const hasMore = ref(false)
 let sequence = 0
 
 const pending = computed(() => filtered.value ? items.value.filter(a => a.status === 'new') : host.pending)
+const pendingGroups = computed(() => groupAlarms(pending.value))
 const processing = computed(() => filtered.value
   ? items.value.filter(a => a.status === 'processing')
   : (host.s?.alarms || []).filter(a => a.status === 'processing'))
@@ -82,37 +84,73 @@ onBeforeUnmount(() => clearTimeout(nudgeTimer))
 
   <AlarmSpeciesPicker />
 
+  <!-- 批量操作条:多条待处理时提供合并计数与一键全部忽略/批量驱离 -->
+  <view v-if="pending.length >= 2" class="alw-batch">
+    <text class="alw-batch__info mono">共 {{ pending.length }} 报 · 归并 {{ pendingGroups.length }} 个鸟群事件</text>
+    <view class="alw-batch__btns">
+      <text class="alw-batch__btn main" @click="host.quickRepel(pendingGroups[0].head.id, pendingGroups[0].items.slice(1).map(x => x.id))">驱离首组</text>
+      <text class="alw-batch__btn" @click="host.run(() => host.requestIgnoreMany(pending.map(a => a.id)))">全部忽略</text>
+    </view>
+  </view>
+
   <!-- 挂杆 + 挂牌墙 -->
   <view class="alw-rail"/>
   <view class="alw-wall">
-    <view v-for="(a, i) in pending" :key="a.id" class="hang" :class="{ 'is-nudged': nudgedId === a.id }">
+    <view v-for="(g, i) in pendingGroups" :key="g.key" class="hang" :class="{ 'is-nudged': nudgedId === g.key }">
       <view class="string"/>
-      <view class="tag" :class="{ alt: i % 2 === 1 }" @click="nudge(a.id); host.openAlarm(a)">
-        <view class="r1">
-          <text class="sp">{{ a.species }}</text>
-          <text class="x mono">×{{ a.count }}</text>
-          <text class="st">待处理</text>
+      <view class="tag" :class="{ alt: i % 2 === 1 }" @click="nudge(g.key); host.openAlarm(g.head)">
+        <view class="card-body">
+          <image v-if="g.head.snapshot" class="snap" :src="store.media('captures/' + g.head.snapshot)" mode="aspectFill"/>
+          <view v-else class="snap snap--empty"><text class="mono">CAM</text></view>
+          <view class="info">
+            <view class="r1">
+              <text class="sp">{{ g.head.species }}</text>
+              <text class="x mono">×{{ g.peak }}</text>
+              <text v-if="g.items.length > 1" class="burst mono">连续{{ g.items.length }}报</text>
+              <text class="st">待处理</text>
+            </view>
+            <text class="meta mono">{{ shortTime(g.head.at) }} · {{ g.head.site }}</text>
+            <text class="meta mono">录像 {{ g.head.video_time.toFixed(1) }}s · 置信 {{ Math.round(g.head.confidence * 100) }}%</text>
+          </view>
         </view>
-        <text class="meta mono">{{ shortTime(a.at) }} · {{ a.site }} · 录像 {{ a.video_time.toFixed(1) }}s</text>
-        <view class="conf"><view class="track"><i :style="{ width: Math.round(a.confidence * 100) + '%' }"/></view><text class="mono cv">{{ Math.round(a.confidence * 100) }}%</text></view>
+        <!-- 四段闭环状态条:检测 → 确认 → 驱离 → 归档 -->
+        <view class="loop mono">
+          <text class="done">1 检测 ✓</text>
+          <text class="cur">2 待确认 ●</text>
+          <text>3 驱离</text>
+          <text>4 归档</text>
+        </view>
         <view class="acts" @click.stop>
-          <text class="main" @click.stop="host.quickRepel(a.id)">▶ 升旗驱离</text>
-          <text @click.stop="host.run(() => host.requestIgnore(a.id))">忽略</text>
+          <text class="main" @click.stop="host.quickRepel(g.head.id, g.items.slice(1).map(x => x.id))">▶ {{ g.items.length > 1 ? '整组驱离' : '升旗驱离' }}</text>
+          <text @click.stop="host.run(() => host.requestIgnoreMany(g.items.map(x => x.id)))">{{ g.items.length > 1 ? `整组忽略(${g.items.length})` : '忽略' }}</text>
         </view>
       </view>
     </view>
     <view v-for="a in processing" :key="'p-' + a.id" class="hang" :class="{ 'is-nudged': nudgedId === a.id }">
       <view class="string"/>
-      <view class="tag" :class="{ alt: pending.length % 2 === 0 }" @click="nudge(a.id); host.openAlarm(a)">
-        <view class="r1">
-          <text class="sp">{{ a.species }}</text>
-          <text class="x mono">×{{ a.count }}</text>
-          <text class="st run">执行中</text>
+      <view class="tag" :class="{ alt: pendingGroups.length % 2 === 0 }" @click="nudge(a.id); host.openAlarm(a)">
+        <view class="card-body">
+          <image v-if="a.snapshot" class="snap" :src="store.media('captures/' + a.snapshot)" mode="aspectFill"/>
+          <view v-else class="snap snap--empty"><text class="mono">CAM</text></view>
+          <view class="info">
+            <view class="r1">
+              <text class="sp">{{ a.species }}</text>
+              <text class="x mono">×{{ a.count }}</text>
+              <text class="st run">执行中</text>
+            </view>
+            <text class="meta mono">{{ shortTime(a.at) }} · {{ a.site }}</text>
+            <text class="meta mono">{{ activeOf(a) }}</text>
+          </view>
         </view>
-        <text class="meta mono">{{ shortTime(a.at) }} · {{ a.site }} · {{ activeOf(a) }}</text>
+        <view class="loop mono">
+          <text class="done">1 检测 ✓</text>
+          <text class="done">2 已确认 ✓</text>
+          <text class="cur">3 驱离中 ●</text>
+          <text>4 归档</text>
+        </view>
       </view>
     </view>
-    <view v-if="!pending.length && !processing.length && !loading && !error" class="hang">
+    <view v-if="!pendingGroups.length && !processing.length && !loading && !error" class="hang">
       <view class="string"/>
       <view class="tag empty"><text class="sp">{{ filtered ? '该鸟种暂无进行中告警' : '无进行中告警' }}</text><text class="meta">历史处置见下方工单</text></view>
     </view>
@@ -121,6 +159,7 @@ onBeforeUnmount(() => clearTimeout(nudgeTimer))
   <!-- 历史处置:撕票工单 -->
   <view class="alw-sec"><text class="b">历史处置</text><text class="s">已处理 / 已忽略</text></view>
   <view v-for="a in history" :key="'h-' + a.id" class="alw-ticket" @click="host.openAlarm(a)">
+    <image v-if="a.snapshot" class="alw-ticket__snap" :src="store.media('captures/' + a.snapshot)" mode="aspectFill"/>
     <view class="mid">
       <text class="t">{{ a.species }} ×{{ a.count }}</text>
       <text class="m mono">{{ shortTime(a.at) }} · 置信 {{ Math.round(a.confidence * 100) }}%</text>
@@ -151,26 +190,39 @@ onBeforeUnmount(() => clearTimeout(nudgeTimer))
 .alw-feedback{display:block;margin:2px 16px;padding:6px 2px;font-size:10px;color:var(--ink-400)}
 .alw-feedback.err{color:#d3212c;font-weight:700}
 .alw-feedback .retry{text-decoration:underline;cursor:pointer}
+/* 批量操作条 */
+.alw-batch{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 14px 6px;padding:7px 10px;border:2px solid var(--ink-900);background:var(--surface-card);box-shadow:2px 2px 0 var(--shadow-ink)}
+.alw-batch__info{font-size:9.5px;font-weight:800;color:var(--ink-700);min-width:0}
+.alw-batch__btns{display:flex;gap:6px;flex-shrink:0}
+.alw-batch__btn{font-size:10px;font-weight:900;border:1.5px solid var(--ink-900);padding:3px 8px;background:var(--surface-card);color:var(--ink-900);cursor:pointer}
+.alw-batch__btn.main{background:var(--ink-900);color:#f5c400}
 /* 挂杆 + 挂牌 */
 .alw-rail{margin:8px 14px 0;height:6px;background:var(--ink-900)}
 .alw-wall{padding:0 18px;position:relative}
 .hang{margin:0 -4px 14px;position:relative;transform-origin:50% -8px;animation:qhHangDrop 720ms cubic-bezier(.3,.7,.4,1) both}
 .hang.is-nudged{animation:qhNudge 480ms cubic-bezier(.3,.7,.4,1) both}
 .hang .string{width:0;height:16px;border-left:2px dashed var(--ink-900);margin:0 auto}
-.tag{background:var(--surface-card);border:2px solid var(--ink-900);box-shadow:4px 5px 0 var(--shadow-ink);position:relative;padding:15px 12px 11px;transform:rotate(-.6deg);cursor:pointer}
-.tag.alt{transform:rotate(.6deg)}
+.tag{background:var(--surface-card);border:2px solid var(--ink-900);box-shadow:4px 5px 0 var(--shadow-ink);position:relative;padding:16px 11px 11px;transform:rotate(-.5deg);cursor:pointer}
+.tag.alt{transform:rotate(.5deg)}
 .tag::before{content:'';position:absolute;left:50%;top:4px;transform:translateX(-50%);width:10px;height:10px;border-radius:50%;background:var(--surface-canvas);border:2px solid var(--ink-900)}
-.tag .r1{display:flex;align-items:center;gap:8px;min-width:0}
+.card-body{display:flex;gap:10px;align-items:center}
+.snap{width:76px;height:76px;border:2px solid var(--ink-900);flex-shrink:0;background:#191919}
+.snap--empty{display:flex;align-items:center;justify-content:center;color:#f5c400;font-size:10px;font-weight:900}
+.info{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.tag .r1{display:flex;align-items:center;flex-wrap:wrap;gap:5px;min-width:0}
 .tag .sp{font-size:15px;font-weight:900;letter-spacing:1px;color:var(--ink-900);min-width:0;overflow-wrap:anywhere}
-.tag .x{font-size:11px;font-weight:700;background:var(--ink-900);color:#f5c400;padding:1px 7px;flex-shrink:0}
-.tag .st{margin-left:auto;font-size:10px;font-weight:900;border:2px solid var(--ink-900);padding:2px 8px;transform:rotate(-3deg);background:#d3212c;border-color:#d3212c;color:#fff;flex-shrink:0}
+.tag .x{font-size:10.5px;font-weight:700;background:var(--ink-900);color:#f5c400;padding:1px 6px;flex-shrink:0}
+.tag .burst{font-size:9.5px;font-weight:900;background:#f5c400;color:#191919;border:1.5px solid var(--ink-900);padding:0 5px;flex-shrink:0}
+.tag .st{margin-left:auto;font-size:9.5px;font-weight:900;border:2px solid var(--ink-900);padding:1px 7px;transform:rotate(-3deg);background:#d3212c;border-color:#d3212c;color:#fff;flex-shrink:0}
 .tag .st.run{background:#f5c400;border-color:var(--ink-900);color:var(--ink-900)}
-.tag .meta{display:block;font-size:9px;color:var(--ink-400);margin-top:4px;letter-spacing:.5px;overflow-wrap:anywhere}
-.tag .conf{display:flex;align-items:center;gap:6px;margin-top:7px}
-.tag .track{flex:1;height:8px;border:2px solid var(--ink-900);background:var(--surface-card)}
-.tag .track i{display:block;height:100%;background:#f5c400}
-.tag .cv{font-size:9.5px;font-weight:700;color:var(--ink-900)}
-.tag .acts{display:flex;gap:8px;margin-top:10px}
+.tag .meta{display:block;font-size:9.5px;color:var(--ink-500);letter-spacing:.4px;overflow-wrap:anywhere}
+/* 四段闭环状态条 */
+.loop{display:flex;margin-top:9px;border:1.5px solid var(--ink-900);background:var(--surface-sunken)}
+.loop text{flex:1;text-align:center;font-size:8.5px;font-weight:800;padding:3px 2px;color:var(--ink-400);border-right:1px solid var(--ink-900)}
+.loop text:last-child{border-right:0}
+.loop text.done{color:var(--ink-900);background:var(--surface-card)}
+.loop text.cur{background:#f5c400;color:#191919;font-weight:900}
+.tag .acts{display:flex;gap:8px;margin-top:8px}
 .tag .acts text{flex:1;text-align:center;font-size:11px;font-weight:900;border:2px solid var(--ink-900);padding:8px 0;cursor:pointer;background:var(--surface-card);color:var(--ink-900)}
 .tag .acts .main{background:var(--ink-900);color:#f5c400}
 .tag.empty{cursor:default}
@@ -179,7 +231,8 @@ onBeforeUnmount(() => clearTimeout(nudgeTimer))
 .alw-sec{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:14px 14px 8px}
 .alw-sec .b{font-size:12.5px;font-weight:900;letter-spacing:2px;color:var(--ink-900)}
 .alw-sec .s{font-size:9px;color:var(--ink-400)}
-.alw-ticket{display:flex;align-items:center;gap:9px;border:2px solid var(--ink-900);border-left-style:dashed;background:var(--surface-card);box-shadow:3px 3px 0 var(--shadow-ink);margin:0 14px 8px;padding:9px 11px;cursor:pointer}
+.alw-ticket{display:flex;align-items:center;gap:9px;border:2px solid var(--ink-900);border-left-style:dashed;background:var(--surface-card);box-shadow:3px 3px 0 var(--shadow-ink);margin:0 14px 8px;padding:7px 11px;cursor:pointer}
+.alw-ticket__snap{width:38px;height:38px;border:1.5px solid var(--ink-900);flex-shrink:0}
 .alw-ticket .mid{flex:1;min-width:0}
 .alw-ticket .t{display:block;font-size:12px;font-weight:900;color:var(--ink-900)}
 .alw-ticket .m{display:block;font-size:8.5px;color:var(--ink-400);margin-top:2px}
