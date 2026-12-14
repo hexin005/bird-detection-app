@@ -287,15 +287,15 @@ const rankRows = computed(() => {
     return { ...d, pct: Math.round(d.count / max * 100), hz: i === 0, guide: !!info, high: info?.level === 'high' }
   })
 })
-/** 饼图:已处理=墨黑/已忽略=灰/执行中=黄/待处理=红,pathLength=100 扇区 */
+/** 饼图:已处理=青禾深绿/已忽略=灰绿/执行中=琥珀/待处理=珊瑚红,pathLength=100 扇区 */
 const pieSlices = computed(() => {
   const b = stats.value?.breakdown
   if (!b) return []
   const rows = [
-    { label: '已处理', v: b.handled, color: '#191919' },
-    { label: '已忽略', v: b.ignored, color: '#cfcdbc' },
-    { label: '执行中', v: b.processing, color: '#f5c400' },
-    { label: '待处理', v: b.new, color: '#d3212c' },
+    { label: '已处理', v: b.handled, color: '#1b4332' },
+    { label: '已忽略', v: b.ignored, color: '#b7c7be' },
+    { label: '执行中', v: b.processing, color: '#e09f24' },
+    { label: '待处理', v: b.new, color: '#c93135' },
   ].filter(r => r.v > 0)
   const total = rows.reduce((sum, r) => sum + r.v, 0)
   let cum = 0
@@ -413,13 +413,13 @@ function onPieBg() { selectedSlice.value = null }
                 <line x1="6" y1="56" x2="330" y2="56" class="grid"/>
                 <polygon v-if="linePts.length" :points="lineArea" class="area"/>
                 <polyline :points="linePoly" class="ln"/>
-                <g fill="#191919">
+                <g fill="#163327">
                   <rect v-for="p in linePts.filter(p => !p.peak)" :key="'m' + p.i" class="mk" :x="p.x - 2" :y="p.y - 2" width="4" height="4" @click="selectedDay = selectedDay === p.i ? -1 : p.i">
                     <title>{{ p.date }} · {{ p.v }} 条</title>
                   </rect>
                 </g>
-                <g fill="#d3212c">
-                  <rect v-for="p in linePts.filter(p => p.peak)" :key="'p' + p.i" class="mk hot" :x="p.x - 3.5" :y="p.y - 3.5" width="7" height="7" stroke="#191919" stroke-width="1.5" @click="selectedDay = selectedDay === p.i ? -1 : p.i">
+                <g fill="#c93135">
+                  <rect v-for="p in linePts.filter(p => p.peak)" :key="'p' + p.i" class="mk hot" :x="p.x - 3.5" :y="p.y - 3.5" width="7" height="7" stroke="#163327" stroke-width="1.5" @click="selectedDay = selectedDay === p.i ? -1 : p.i">
                     <title>{{ p.date }} · {{ p.v }} 条</title>
                   </rect>
                 </g>
@@ -634,45 +634,45 @@ function onPieBg() { selectedSlice.value = null }
 </template>
 
 <style scoped>
-/* 导出入口:B 走 1-bit 硬边; C 用信号黄底,与统计板色标一致 */
-.qh-an-export.is-signal{background:#f5c400;font-weight:900;letter-spacing:1px}
+/* 导出入口:B 走 1-bit 硬边; 青禾主主题用深林绿+青柠 */
+.qh-an-export.is-signal{background:#1b4332;color:#c8e858;border-color:#163327;font-weight:900;letter-spacing:1px}
 .qh-an-foot{display:block;padding:8px 14px 18px;color:var(--ink-500)}
 .qh-an-export.is-signal:active{transform:translate(1px,1px);box-shadow:1px 1px 0 var(--shadow-ink)}
-/* ============ C 鸟情统计板 ============ */
+/* ============ 青禾鸟情统计板 ============ */
 .sgb{display:flex;flex-direction:column;color:var(--ink-900)}
-.sgb-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:14px 16px 10px}
+.sgb-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 14px 8px}
 .sgb-head .hl{display:flex;align-items:center;gap:8px}
-.sgb-head .ttl{font-size:19px;font-weight:900;letter-spacing:3px}
-.sgb-head .tag{background:#f5c400;border:2px solid var(--ink-900);color:var(--ink-900);font-size:9px;font-weight:900;letter-spacing:2px;padding:3px 8px;box-shadow:2px 2px 0 var(--shadow-ink)}
+.sgb-head .ttl{font-size:19px;font-weight:900;letter-spacing:2px;color:#163327}
+.sgb-head .tag{background:#c8e858;border:2px solid #163327;color:#0f291e;font-size:9px;font-weight:900;letter-spacing:2px;padding:3px 8px;box-shadow:2px 2px 0 var(--shadow-ink)}
 .sgb-head .vol{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
 .sgb-head .vol text{font-size:9px;color:var(--ink-400);letter-spacing:1px}
 .sgb-ranges{display:flex;gap:8px;margin:0 14px 12px}
-.sgb-ranges text{flex:1;text-align:center;border:2px solid var(--ink-900);background:var(--surface-card);font-size:11px;font-weight:800;padding:7px 0;box-shadow:2px 2px 0 var(--shadow-ink);cursor:pointer}
-.sgb-ranges text.on{background:var(--ink-900);color:#f5c400}
-.sgb-note{margin:4px 14px;border:2px solid var(--ink-900);background:var(--surface-card);padding:10px 12px;font-size:11px;color:var(--ink-700)}
-.sgb-note.err{color:#d3212c;font-weight:700}
+.sgb-ranges text{flex:1;text-align:center;border:2px solid #163327;background:var(--surface-card);font-size:11px;font-weight:800;padding:7px 0;box-shadow:2px 2px 0 var(--shadow-ink);cursor:pointer}
+.sgb-ranges text.on{background:#1b4332;color:#c8e858}
+.sgb-note{margin:4px 14px;border:2px solid #163327;background:var(--surface-card);padding:10px 12px;font-size:11px;color:var(--ink-700)}
+.sgb-note.err{color:#c93135;font-weight:700}
 .sgb-note .retry{text-decoration:underline;cursor:pointer}
 /* 翻牌数板 */
 .sgb-flips{display:flex;flex-wrap:wrap;gap:8px;margin:0 14px}
-.sgb-flips .flip{width:calc(50% - 4px);background:var(--ink-900);color:#f5c400;padding:10px 0 8px;text-align:center;position:relative}
-.sgb-flips .flip::before{content:'';position:absolute;inset:3px;border:1px solid rgba(245,196,0,.45);pointer-events:none}
+.sgb-flips .flip{width:calc(50% - 4px);background:#163327;color:#c8e858;padding:10px 0 8px;text-align:center;position:relative}
+.sgb-flips .flip::before{content:'';position:absolute;inset:3px;border:1px solid rgba(200,232,88,.38);pointer-events:none}
 .sgb-flips .flip b{font-size:26px;font-weight:700;line-height:1.1}
 .sgb-flips .flip b.small{font-size:12px}
-.sgb-flips .flip span{display:block;font-size:8.5px;letter-spacing:2px;color:#9a9a92;margin-top:3px;font-weight:700}
+.sgb-flips .flip span{display:block;font-size:8.5px;letter-spacing:2px;color:#b9d2c5;margin-top:3px;font-weight:700}
 /* 图表窗口 */
-.sgb-win{border:2px solid var(--ink-900);background:var(--surface-card);box-shadow:3px 4px 0 var(--shadow-ink);margin:12px 14px 0}
-.sgb-win .tbar{height:22px;background:var(--surface-card);border-bottom:2px solid var(--ink-900);display:flex;align-items:center;gap:6px;padding:0 8px}
-.sgb-win .tbar .sq{width:10px;height:10px;border:2px solid var(--ink-900);background:#f5c400;flex-shrink:0}
-.sgb-win .tbar .t{font-size:10px;font-weight:900;letter-spacing:1px;background:var(--ink-900);color:#f5c400;padding:1px 8px;white-space:nowrap}
+.sgb-win{border:2px solid #163327;background:var(--surface-card);box-shadow:3px 4px 0 var(--shadow-ink);margin:12px 14px 0}
+.sgb-win .tbar{height:22px;background:var(--surface-card);border-bottom:2px solid #163327;display:flex;align-items:center;gap:6px;padding:0 8px}
+.sgb-win .tbar .sq{width:10px;height:10px;border:2px solid #163327;background:#c8e858;flex-shrink:0}
+.sgb-win .tbar .t{font-size:10px;font-weight:900;letter-spacing:1px;background:#1b4332;color:#c8e858;padding:1px 8px;white-space:nowrap}
 .sgb-win .tbar .sub{margin-left:auto;font-size:8px;color:var(--ink-400);letter-spacing:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sgb-win .bd{padding:10px}
 .sgb-win .cap{font-size:9px;color:var(--ink-400);margin-top:6px;line-height:1.5}
 .sgb-win .cap.empty{color:var(--ink-400);padding:14px 2px 8px}
 /* 折线 */
 .linewrap svg{display:block;width:100%;height:auto}
-.linewrap .grid{stroke:#c8c6ba;stroke-width:1;stroke-dasharray:3 3}
-.linewrap .area{fill:rgba(245,196,0,.18)}
-.linewrap .ln{fill:none;stroke:var(--ink-900);stroke-width:2.5}
+.linewrap .grid{stroke:#c3d0c7;stroke-width:1;stroke-dasharray:3 3}
+.linewrap .area{fill:rgba(200,232,88,.24)}
+.linewrap .ln{fill:none;stroke:#1b4332;stroke-width:2.5}
 .linewrap .mk{cursor:pointer;transition:transform .12s;transform-box:fill-box;transform-origin:center}
 .linewrap .mk:hover{transform:scale(1.8)}
 .linewrap .mk.hot:hover{transform:scale(1.35)}
@@ -681,15 +681,15 @@ function onPieBg() { selectedSlice.value = null }
 .rank{display:flex;flex-direction:column;gap:8px}
 .rank .row{display:flex;align-items:center;gap:8px;padding:3px 4px;margin:-3px -4px;transition:background .12s}
 .rank .row.clickable{cursor:pointer}
-.rank .row:hover{background:var(--surface-sunken);outline:2px solid var(--ink-900);outline-offset:-2px}
-.rank .nm{width:78px;font-size:11px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink-900)}
-.rank .nm .dot{color:#d3212c;font-size:9px}
-.rank .track{flex:1;height:13px;border:2px solid var(--ink-900);background:var(--surface-card)}
-.rank .track i{display:block;height:100%;background:var(--ink-900);transition:background .12s}
-.rank .row:hover .track i{background:#f5c400}
-.rank .track i.hz{background:repeating-linear-gradient(-45deg,#f5c400 0 8px,var(--ink-900) 8px 16px)}
-.rank .row:hover .track i.hz{background:repeating-linear-gradient(-45deg,#d3212c 0 8px,var(--ink-900) 8px 16px)}
-.rank .v{width:34px;text-align:right;font-size:11px;color:var(--ink-900)}
+.rank .row:hover{background:var(--surface-sunken);outline:2px solid #163327;outline-offset:-2px}
+.rank .nm{width:78px;font-size:11px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#163327}
+.rank .nm .dot{color:#c93135;font-size:9px}
+.rank .track{flex:1;height:13px;border:2px solid #163327;background:var(--surface-card)}
+.rank .track i{display:block;height:100%;background:#1b4332;transition:background .12s}
+.rank .row:hover .track i{background:#265943}
+.rank .track i.hz{background:repeating-linear-gradient(-45deg,#c8e858 0 8px,#1b4332 8px 16px)}
+.rank .row:hover .track i.hz{background:repeating-linear-gradient(-45deg,#e09f24 0 8px,#1b4332 8px 16px)}
+.rank .v{width:34px;text-align:right;font-size:11px;color:#163327}
 /* 饼图 */
 .piewrap{display:flex;align-items:center;gap:12px}
 .pie{flex-shrink:0}
@@ -700,17 +700,17 @@ function onPieBg() { selectedSlice.value = null }
 .piewrap.focus .slice.cur .ink{stroke-width:37}
 .piewrap.focus .slice.cur .fill{stroke-width:33}
 .plegend{flex:1;display:flex;flex-direction:column;gap:6px;min-width:0}
-.plegend .r{display:flex;align-items:center;gap:6px;font-size:10px;font-weight:700;color:var(--ink-900);cursor:pointer}
-.plegend .r i{width:10px;height:10px;border:2px solid var(--ink-900);flex-shrink:0}
-.plegend .r b{margin-left:auto;color:var(--ink-900)}
+.plegend .r{display:flex;align-items:center;gap:6px;font-size:10px;font-weight:700;color:#163327;cursor:pointer}
+.plegend .r i{width:10px;height:10px;border:2px solid #163327;flex-shrink:0}
+.plegend .r b{margin-left:auto;color:#163327}
 /* 时段热力 */
 .heat{display:flex;gap:2px}
-.heat i{flex:1;height:20px;border:1px solid var(--ink-900);background:var(--surface-card);cursor:pointer;transition:transform .1s}
-.heat i:hover{transform:scale(1.18);outline:2px solid #d3212c;outline-offset:1px}
-.heat i.l1{background:#f0dc7a}
-.heat i.l2{background:#f5c400}
-.heat i.l3{background:#d3212c}
-.heat i.picked{outline:2px solid #d3212c;outline-offset:1px}
+.heat i{flex:1;height:20px;border:1px solid #163327;background:var(--surface-card);cursor:pointer;transition:transform .1s}
+.heat i:hover{transform:scale(1.18);outline:2px solid #c93135;outline-offset:1px}
+.heat i.l1{background:#d9edb0}
+.heat i.l2{background:#e09f24}
+.heat i.l3{background:#c93135}
+.heat i.picked{outline:2px solid #c93135;outline-offset:1px}
 .heatx{display:flex;justify-content:space-between;font-size:7.5px;color:var(--ink-400);margin-top:3px;font-weight:700}
 /* 驱离执行读数 */
 .gauge{display:flex;align-items:center;gap:12px}

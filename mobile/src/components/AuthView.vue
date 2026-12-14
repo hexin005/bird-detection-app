@@ -121,9 +121,21 @@ function doReset() {
 <template>
   <view class="qh-brand">
     <view class="qh-brand__mark">
-      <svg width="30" height="34" viewBox="0 0 30 34" fill="none"><path d="M15 32V14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M15 20C15 12 9 7 2 6c1 8 5.5 13 13 14z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M15 16c0-7 5.5-11.5 13-12.5-1 8-5.5 12.5-13 12.5z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+      <!-- 定制徽标:果园果实 + AI 识别准星 + 声波弧线,第一眼传递“识鸟护果” -->
+      <svg width="40" height="40" viewBox="0 0 46 46" fill="none">
+        <path d="M5 13V6h7M34 6h7v7M41 33v7h-7M12 40H5v-7" stroke="currentColor" stroke-width="2.4" stroke-linecap="square"/>
+        <circle cx="22" cy="25" r="9.5" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="2.2"/>
+        <path d="M22 15.5c0-4 3-6.5 7-7-1 4-3.5 6.5-7 7z" fill="currentColor"/>
+        <path d="M16 25c2.2-2.2 4.4-2.2 6.6 0M25 22c2 1.2 3.2 2.8 3.5 4.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      </svg>
     </view>
-    <text class="qh-brand__title">{{ mode === 'login' ? '登录果园' : mode === 'register' ? '加入果园' : '找回密码' }}</text>
+    <text class="qh-brand__title">{{ mode === 'login' ? '青禾护果' : mode === 'register' ? '加入青禾护果' : '找回密码' }}</text>
+    <text class="qh-brand__tagline">AI 视觉识鸟 · 挂果区预警 · 声光生态驱离</text>
+    <view class="qh-brand__caps">
+      <text class="qh-brand__cap is-hi">YOLOv8 识鸟</text>
+      <text class="qh-brand__cap">三有护鸟分级</text>
+      <text class="qh-brand__cap">3D 数字沙盘</text>
+    </view>
   </view>
 
   <view class="qh-auth-tabs" v-if="mode !== 'forgot'">
@@ -146,7 +158,7 @@ function doReset() {
       </view>
       <text class="qh-auth-link" @click="switchMode('forgot')">忘记密码?</text>
     </view>
-    <button class="qh-btn qh-btn--primary" style="margin-top:10px" :disabled="busy || !loginForm.account || !loginForm.password" @click="doLogin">{{ busy ? '正在连接…' : '登录并进入果园' }}</button>
+    <button class="qh-btn qh-btn--primary" style="margin-top:10px" :disabled="busy || !loginForm.account || !loginForm.password" @click="doLogin">{{ busy ? '正在连接…' : '进入智慧果园' }}</button>
   </view>
 
   <view v-else-if="mode === 'register'" key="auth-register" class="qh-card">
@@ -193,4 +205,8 @@ function doReset() {
 .qh-remember-box{width:16px;height:16px;border:2px solid var(--ink-900);background:var(--surface-card);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:900;color:var(--ink-900)}
 .qh-remember-box.on{background:var(--ink-900);color:var(--surface-card)}
 .qh-remember-t{font-size:var(--text-xs);font-weight:700;color:var(--ink-700)}
+.qh-brand__tagline{display:block;font-size:11.5px;font-weight:800;color:var(--ink-700);margin-top:4px;letter-spacing:.5px;text-align:center}
+.qh-brand__caps{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;margin-top:8px}
+.qh-brand__cap{font-size:9.5px;font-weight:800;padding:2px 7px;border:1.5px solid var(--ink-900);background:var(--surface-card);color:var(--ink-900)}
+.qh-brand__cap.is-hi{background:var(--orchard-lime-soft, var(--surface-sunken))}
 </style>

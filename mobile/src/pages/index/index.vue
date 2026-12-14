@@ -29,8 +29,8 @@ watch(() => store.token, token => {
       <view class="statusbar">
         <view class="qh-menubar">
           <svg width="16" height="13" viewBox="0 0 16 13" fill="none"><path d="M2 11V6L6 2h6l2 3v6h-3V8H5v3z" fill="currentColor"/><rect x="6" y="4" width="2" height="2" style="fill:var(--surface-card)"/></svg>
-          <text class="qh-menubar__ttl">果园守护</text>
-          <text class="qh-menubar__item">身份认证 · 局域网服务</text>
+          <text class="qh-menubar__ttl">青禾护果</text>
+          <text class="qh-menubar__item">智慧果园识鸟终端</text>
           <view class="qh-menubar__right"></view>
         </view>
       </view>

@@ -213,10 +213,10 @@ function updatePreference(key: 'confidence' | 'consecutive' | 'cooldown', value:
   <view v-if="host.modal === 'mConfirm'" class="qh-mask qh-mask--center is-open" @click.self="host.modal = ''">
     <view class="qh-dialog">
       <view class="qh-dialog__hang"/>
-      <view style="width:44px;height:44px;background:var(--warn-bg);color:var(--warn-fg);display:flex;align-items:center;justify-content:center;">
+      <view style="width:44px;height:44px;background:var(--accent);color:var(--accent-fg);border:2px solid var(--ink-900);display:flex;align-items:center;justify-content:center;">
         <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><path d="M3 8v4h3l4 3.5v-11L6 8H3z" fill="currentColor"/><path d="M13 7a4.5 4.5 0 010 6M15.5 5a8 8 0 010 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
       </view>
-      <text class="qh-dialog__title">确认执行驱离？</text>
+      <text class="qh-dialog__title">确认启动非接触声光驱离？</text>
       <text class="qh-dialog__desc">{{ host.activeMode.desc }}</text>
 
       <!-- 保护物种提醒(既护果也护鸟) -->
@@ -342,13 +342,13 @@ function updatePreference(key: 'confidence' | 'consecutive' | 'cooldown', value:
   font-size: 9.5px;
   font-weight: 900;
   padding: 1px 6px;
-  background: var(--ink-900);
-  color: #f5c400;
+  background: var(--accent);
+  color: var(--accent-fg);
   flex-shrink: 0;
 }
 .eco-card__badge.hab {
-  background: var(--accent);
-  color: var(--accent-fg);
+  background: var(--warn-bg);
+  color: var(--warn-fg);
 }
 .eco-card__sp {
   font-size: 11px;

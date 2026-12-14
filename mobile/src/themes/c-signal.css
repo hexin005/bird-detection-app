@@ -1,71 +1,100 @@
 /* ==========================================================================
-   主题 C · 鸟情信号站 — 公共预警信号台
-   象牙白 + 信号红/黄;告警挂牌(打孔+摇摆),跑马灯播报,驱离=升牌。
+   主推主题 · 青禾生态仪器风（内部 id 沿用 signal 以兼容账号偏好持久化）
+   青禾深林绿 #1B4332 + 识鸟青柠 #C8E858 + 预警琥珀 #E09F24 + 高危珊瑚红 #C93135，
+   与 3D 果园数字沙盘视觉同源，底纹为淡绿勘测网格纸，保留硬边仪器层次感。
    ========================================================================== */
 :root[data-theme="signal"],
 [data-theme="signal"] page,
 [data-theme="signal"] {
-  --surface-canvas: #f2f1ea;
-  --surface-card: #fbfaf4;
-  --surface-raised: #fbfaf4;
-  --surface-sunken: #ecebe2;
-  --surface-muted: #f1f0e6;
-  --accent: #d3212c;
-  --accent-fg: #ffffff;
-  --warn-bg: #d3212c;
-  --warn-fg: #ffffff;
-  --warn-line: #d3212c;
-  --success-fg: #191919;
-  --hazard: repeating-linear-gradient(-45deg, #f5c400 0 10px, #191919 10px 20px);
-  --video-filter: none;
-  --scanline: rgba(25, 25, 25, 0.35);
-  --shadow-ink: rgba(25, 25, 25, 0.3);
-  --shadow-btn: 3px 3px 0 rgba(25, 25, 25, 0.3);
-  --shadow-float: 4px 4px 0 rgba(25, 25, 25, 0.3);
-  --shell-1: #e4e2d6;
-  --shell-2: #262624;
+  --orchard-deep: #163327;
+  --orchard-pine: #1b4332;
+  --orchard-leaf: #265943;
+  --orchard-lime: #c8e858;
+  --orchard-lime-soft: #eaf6be;
+  --orchard-amber: #e09f24;
+  --orchard-amber-bg: #fef7e6;
+  --orchard-red: #c93135;
+  --orchard-red-bg: #fdeeee;
 
-  /* ---- 背景:值勤日志纸(A 方案)——暖米黄 + 淡棕横格线,与 B 的冷灰棋盘格区分 ---- */
-  --dither-light: repeating-linear-gradient(0deg, #f1ecdb 0 25px, rgba(107, 94, 63, 0.16) 25px 26px);
-  --dither-dark: repeating-linear-gradient(45deg, #3c352a 0 4px, #e9e2cf 4px 8px);
-  --mask-dither: rgba(31, 27, 18, 0.55);
+  --ink-900: #163327;
+  --ink-800: #163327;
+  --ink-700: #26493a;
+  --ink-600: #465c52;
+  --ink-500: #465c52;
+  --ink-400: #556b60;
+  --ink-300: #6c8076;
+  --line-strong: #163327;
+  --line: #163327;
+  --line-soft: #26493a;
+  --line-focus: #1b4332;
+
+  --surface-canvas: #f2f5ee;
+  --surface-card: #fbfcf9;
+  --surface-raised: #fbfcf9;
+  --surface-sunken: #e5eee8;
+  --surface-muted: #ecf2ec;
+  --surface-video: #12241b;
+  --accent: #1b4332;
+  --accent-fg: #c8e858;
+  --warn-bg: #c93135;
+  --warn-fg: #ffffff;
+  --warn-line: #c93135;
+  --success-fg: #1b4332;
+  --hazard: repeating-linear-gradient(-45deg, #c8e858 0 8px, #163327 8px 16px);
+  --video-filter: none;
+  --scanline: rgba(200, 232, 88, 0.55);
+  --detect-box: #c8e858;
+  --detect-text: #0f291e;
+  --shadow-ink: rgba(22, 51, 39, 0.22);
+  --shadow-btn: 3px 3px 0 rgba(22, 51, 39, 0.22);
+  --shadow-float: 4px 4px 0 rgba(22, 51, 39, 0.24);
+  --shell-1: #dbe3d7;
+  --shell-2: #163327;
+
+  /* 背景:淡绿勘测网格纸(24px 细网格 + 柔白绿底,清晰现代、自带农林仪器气质) */
+  --dither-light:
+    linear-gradient(rgba(22, 51, 39, 0.055) 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(90deg, rgba(22, 51, 39, 0.055) 1px, transparent 1px) 0 0 / 24px 24px,
+    #f2f5ee;
+  --dither-dark: repeating-linear-gradient(45deg, #1b4332 0 4px, #e5eee8 4px 8px);
+  --mask-dither: rgba(15, 41, 30, 0.54);
 }
 
-/* 组件层对底纹设了 background-size:6px/4px(为 B 的 6px 棋盘设计),C 的横格线按原尺寸铺,重置为 auto */
+/* 组件层对底纹设了 6px 棋盘尺寸,生态仪器风网格按自身声明铺展 */
 [data-theme="signal"] .qh-progress,
 [data-theme="signal"] .qh-me-avatar,
 [data-theme="signal"] .qh-badge--failed,
 [data-theme="signal"] .qh-tl__dot--running,
 [data-theme="signal"] .qh-birdrow__cover--empty { background-size: auto; }
 
-/* 主题选择器里的 B 缩略图保持 B 的黑白小样,不随 C 底纹联动 */
+/* 主题选择器里的 B 缩略图保持黑白小样,不随主主题底纹联动 */
 [data-theme="signal"] .qh-shot-b { background: #f4f4f0; }
 [data-theme="signal"] .qh-shot-b .ln.o { background: #c8c8c2; background-size: auto; }
 
-/* ---- 信号站专属修饰 ---- */
-/* 主按钮 = "升起驱离信号":黑底黄字 */
-[data-theme="signal"] .qh-btn--primary { background:#191919; color:#f5c400; box-shadow:3px 3px 0 rgba(25,25,25,.3); }
-[data-theme="signal"] .qh-btn--primary:active { box-shadow:1px 1px 0 rgba(25,25,25,.3); }
-[data-theme="signal"] .qh-3dbtn { background:#191919; color:#f5c400; border-color:#191919; }
-[data-theme="signal"] .qh-menubar__ttl { background:#191919; color:#f5c400; letter-spacing:2px; }
-/* 告警卡挂牌化:顶部打孔 + 到达时单次阻尼摆(静止是常态,禁止永动摇摆) */
-[data-theme="signal"] .qh-alarmcard { position:relative; padding-top:16px; background:#fbfaf4; transform-origin:50% -14px; animation:qhSettle 640ms cubic-bezier(.3,.7,.4,1) both; }
-[data-theme="signal"] .qh-alarmcard::before { content:''; position:absolute; left:50%; top:4px; transform:translateX(-50%);
-  width:9px; height:9px; border-radius:50%; background:#f2f1ea; border:2px solid #191919; }
-[data-theme="signal"] .qh-mask .qh-alarmcard { animation:none; }
-/* 主导航栏黑底黄字 */
-[data-theme="signal"] .qh-menubar { background:#191919; color:#f2f1ea; }
-[data-theme="signal"] .qh-menubar__item { color:#9a9a92; }
-[data-theme="signal"] .qh-menubar__right .time { color:#f2f1ea; }
-/* 分段/选项选中 = 红色挂牌 */
-[data-theme="signal"] .qh-seg__item.is-active { background:#d3212c; }
-[data-theme="signal"] .qh-duropt.is-selected { background:#d3212c; border-color:#d3212c; }
-[data-theme="signal"] .qh-tab.is-active { background:#191919; color:#f5c400; }
-[data-theme="signal"] .qh-tab.is-active .qh-tab__badge { background:#f5c400; color:#191919; }
-/* 升降控制条顶部警示纹(挂在设备卡上沿) */
-[data-theme="signal"] .qh-devicecard { position:relative; padding-top:22px; }
-[data-theme="signal"] .qh-devicecard::before { content:''; position:absolute; left:-2px; right:-2px; top:-2px; height:10px;
-  background:repeating-linear-gradient(-45deg, #f5c400 0 12px, #191919 12px 24px); border-bottom:2px solid #191919; }
-/* 进度逐格卷动(信号站:10 格);开关卡扣过冲(≤1px,非通用弹簧) */
-[data-theme="signal"] .qh-progress__bar { transition-timing-function:steps(10, end); }
-[data-theme="signal"] .cs-switch .knob { transition:transform 120ms cubic-bezier(.34,1.3,.4,1); }
+/* ---- 青禾生态仪器风专属修饰 ---- */
+[data-theme="signal"] .qh-btn--primary { background: #1b4332; color: #c8e858; border: 2px solid #163327; box-shadow: 3px 3px 0 rgba(22, 51, 39, 0.24); }
+[data-theme="signal"] .qh-btn--primary:active { box-shadow: 1px 1px 0 rgba(22, 51, 39, 0.24); }
+[data-theme="signal"] .qh-3dbtn { background: #1b4332; color: #c8e858; border-color: #163327; }
+[data-theme="signal"] .qh-menubar { background: #163327; color: #e8f1ec; }
+[data-theme="signal"] .qh-menubar__ttl { background: #163327; color: #c8e858; letter-spacing: 1.5px; }
+[data-theme="signal"] .qh-menubar__item { color: #a7bdb2; }
+[data-theme="signal"] .qh-menubar__back { color: #c8e858; }
+[data-theme="signal"] .qh-menubar__right .time { color: #e8f1ec; }
+
+/* 分段/选项/底部导航选中 = 青禾深林绿底 + 青柠高亮字 */
+[data-theme="signal"] .qh-seg__item.is-active { background: #1b4332; color: #c8e858; }
+[data-theme="signal"] .qh-duropt.is-selected { background: #1b4332; border-color: #163327; color: #c8e858; }
+[data-theme="signal"] .qh-tab.is-active { background: #1b4332; color: #c8e858; }
+[data-theme="signal"] .qh-tab__badge { background: #c93135; color: #ffffff; }
+[data-theme="signal"] .qh-tab.is-active .qh-tab__badge { background: #c8e858; color: #0f291e; }
+
+/* 弹窗顶条与进度动效 */
+[data-theme="signal"] .qh-brand__mark { background: #1b4332; color: #c8e858; border: 2.5px solid #163327; box-shadow: 4px 4px 0 rgba(22, 51, 39, 0.22); }
+[data-theme="signal"] .qh-progress__bar { transition-timing-function: steps(10, end); background: #1b4332; }
+[data-theme="signal"] .cs-switch .knob { transition: transform 120ms cubic-bezier(.34,1.3,.4,1); }
+[data-theme="signal"] .qh-devicecard { position: relative; padding-top: 20px; }
+[data-theme="signal"] .qh-devicecard::before {
+  content: ''; position: absolute; left: -2px; right: -2px; top: -2px; height: 8px;
+  background: repeating-linear-gradient(-45deg, #c8e858 0 10px, #163327 10px 20px);
+  border-bottom: 2px solid #163327;
+}

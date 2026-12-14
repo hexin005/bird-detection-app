@@ -5,7 +5,7 @@ export type ThemeId = 'b1bit' | 'tower' | 'signal' | 'pixel'
 export interface ThemeMeta { id: ThemeId; label: string; tag: string; desc: string }
 
 export const THEMES: ThemeMeta[] = [
-  { id: 'signal', label: '鸟情信号站（主推）', tag: 'SIGNAL', desc: '公共预警信号台 — 观测视窗置顶、挂牌告警墙、升降控制台与统计板全套联动。' },
+  { id: 'signal', label: '青禾生态仪器（主推）', tag: 'ORCHARD', desc: '深林绿 + 识鸟青柠与 3D 沙盘同源 — 一屏驾驶舱、生态分级告警与非接触护鸟闭环。' },
   { id: 'b1bit', label: '果园守护 1.0（经典）', tag: '1-BIT', desc: '1984 首代 Macintosh — 纯黑白 1-bit、条纹窗口、硬偏移阴影。' },
 ]
 

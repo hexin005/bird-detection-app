@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import FruitZonePicker from '../FruitZonePicker.vue'
-// 信号站监控主页 —— 1:1 复刻 docs/ui-y/c-signal.html(真实数据 + 语义事件)
-// 口径:信号等级=「待处理等级」(counts.pending 全量);0 条=独立"静止"态,不高亮警示。
+// 青禾护果 · 生态仪器风监控驾驶舱（方案 A 一屏闭环）：
+// L1 融合状态横额（紧凑等级翻牌，点击查等级说明 + 3D 沙盘入口）
+// L2 YOLOv8 挂果区实时监测主视窗 + 单行操作条 + 挂果区圈选 + 本次检测汇总
+// L3 决策快操（最新带抓拍鸟情条 + 生态声光驱离主控条）
+// L4 4 列深林绿翻牌统计带
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useHost, clock, shortTime, modeCn } from '../host/hostContext'
-import { alarmDiagText } from '../host/hostContext'
+import FruitZonePicker from '../FruitZonePicker.vue'
+import { useHost, clock, shortTime, modeCn, alarmDiagText } from '../host/hostContext'
 import { useWorkspace } from '../host/useWorkspace'
 import { useOrchard } from '../../store'
+import { SPECIES_GUIDE, LEVEL_META } from '../../data/speciesGuide'
 import VideoPlayer from '../VideoPlayer.vue'
 import OdometerNum from '../host/OdometerNum.vue'
 import FlapText from '../host/FlapText.vue'
@@ -17,13 +20,14 @@ const store = useOrchard()
 const ws = useWorkspace(store)
 
 const stats = ref<Stats | null>(null)
-// 观测视窗默认展开并置顶:带检测框的画面是首页主视觉(等级牌退居其后)
-const wsOpen = ref(true)
+const levelModal = ref(false)
 const disconnected = computed(() => host.store.connection !== '实时连接')
 const pendingCount = computed(() => host.s?.counts.pending || 0)
-const level = computed(() => pendingCount.value >= 3 ? 3 : pendingCount.value >= 2 ? 2 : pendingCount.value >= 1 ? 1 : 0) // 0=静止
+const level = computed(() => pendingCount.value >= 3 ? 3 : pendingCount.value >= 2 ? 2 : pendingCount.value >= 1 ? 1 : 0)
 const plateChar = computed(() => level.value > 0 ? String(level.value) : '静')
-/* 等级变化 → 信号牌摆动脉冲(重触发 class,不重挂载,翻牌字得以保留 diff 动画) */
+const levelTag = computed(() => ['平稳', '轻度鸟情', '频繁活动', '密集高危'][level.value])
+
+/* 等级变化 → 紧凑徽标单次脉冲 */
 const plateKick = ref(false)
 let kickTimer: ReturnType<typeof setTimeout> | undefined
 watch(level, () => {
@@ -32,21 +36,34 @@ watch(level, () => {
   clearTimeout(kickTimer)
   kickTimer = setTimeout(() => { plateKick.value = false }, 760)
 })
+
 const canRepel = computed(() => !host.store.busy && !host.offline && !host.store.active)
 const tags = computed(() => (host.s?.alarms || []).filter(a => a.status === 'new' || a.status === 'processing').slice(0, 3))
 const latest = computed(() => tags.value[0] ?? null)
-/** 视窗占位:尚无检测流时展示最近一张告警抓拍(含检测框),没有抓拍才回落文字占位 */
 const heroShot = computed(() => (latest.value ?? host.s?.alarms?.[0] ?? null))
-const ticker = computed(() => {
-  if (disconnected.value) return `● 连接中断(${host.store.connection})—— 正在尝试恢复,当前数据可能滞后  ｜  `
-  const items = (host.s?.events || []).slice(0, 4).map(e => `${clock(e.at)} ${e.message.replace(/[；;]\s*不代表实际驱鸟效果/g, '')}`)
-  return items.length ? items.join('  ｜  ') + '  ｜  ' : '暂无鸟情播报  ｜  '
+
+const latestGuide = computed(() => {
+  const sp = latest.value?.species
+  return sp ? SPECIES_GUIDE.find(item => item.name === sp) ?? null : null
 })
+
+const statusSub = computed(() => {
+  if (disconnected.value) return `连接中断（${host.store.connection}），正在自动重连…`
+  if (latest.value) return `${clock(latest.value.at)} 检出 ${latest.value.species} ×${latest.value.count} · 点左牌查等级`
+  const ev = host.s?.events?.[0]
+  if (ev) return `${clock(ev.at)} ${ev.message.replace(/[；;]\s*不代表实际驱鸟效果/g, '')}`
+  return '挂果区待命监测 · 点左牌查看预警分级'
+})
+
 const fmtSec = (v: number | null | undefined) => v == null ? '暂无' : `${v.toFixed(1)}s`
+const todayTotal = computed(() => stats.value
+  ? stats.value.breakdown.new + stats.value.breakdown.processing + stats.value.breakdown.handled + stats.value.breakdown.ignored
+  : 0)
 
-async function loadStats() { try { stats.value = await store.request<Stats>('/stats?range=today') } catch { /* 观测带显示 0 */ } }
+async function loadStats() {
+  try { stats.value = await store.request<Stats>('/stats?range=today') } catch { /* 观测带显示 0 */ }
+}
 
-// 今日观测带实时刷新:新增告警/指令完成/回前台 → 防抖重拉,数字口径不变
 let statsTimer = 0
 function scheduleStats() {
   clearTimeout(statsTimer)
@@ -63,7 +80,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', scheduleStats)
 })
 
-// 本次检测汇总卡(对齐 VideoWorkspace 完成态):仅「本会话内看到完成」的任务展示,3D 深链复现
+// 本次检测汇总卡（一检一记）
 const summary = ref<LibraryDetail | null>(null)
 const freshTask = ref('')
 const showSummary = computed(() =>
@@ -78,261 +95,390 @@ watch(() => ws.monitor.value?.status, st => {
     void store.request<LibraryDetail>('/library/' + task).then(d => { summary.value = d }).catch(() => { summary.value = null })
   }
 })
-/** 汇总卡 → 记录页深链(复用 DetectionRecords 的自动展开) */
 function goRecord() {
   const task = ws.monitor.value?.task_id
   if (!task) return
   host.archiveTask = task; host.archiveTime = 0; host.archiveNonce++
   host.nav('records')
 }
-
 function requestRepel() {
   if (!canRepel.value) return
   host.selectedAlarm = tags.value[0]?.id ?? null
+  host.selectedExtraAlarms = []
   host.modal = 'mConfirm'
 }
 </script>
 
 <template>
-  <!-- 台标 -->
-  <view class="sgn-head">
-    <view class="sgn-head-left">
-      <text class="sgn-title">鸟情信号站</text>
-      <text class="sgn-en">QINGHE SIGNAL SERVICE · ST.01 东区</text>
+  <!-- L1 融合状态横额：左侧紧凑等级翻牌（点开查等级表）+ 站点状态 + 3D 沙盘入口 -->
+  <view class="orch-hero" :class="{ down: disconnected }">
+    <view class="orch-lv" :class="['lv' + level, { 'is-kick': plateKick }]" @click="levelModal = true">
+      <text class="orch-lv__num"><FlapText :value="plateChar" /></text>
+      <text class="orch-lv__tag">{{ levelTag }}</text>
     </view>
-    <button class="sgn-3d mono" @click="host.openScene">3D 沙盘 ▸</button>
+    <view class="orch-hero__mid" @click="levelModal = true">
+      <text class="orch-hero__t">AI 识鸟值守 · {{ pendingCount ? pendingCount + ' 条待确认' : '当前平稳' }}</text>
+      <text class="orch-hero__s">{{ statusSub }}</text>
+    </view>
+    <button class="orch-3d mono" @click="host.openScene">3D 沙盘 ▸</button>
   </view>
 
-  <!-- 广播跑马灯 -->
-  <view class="sgn-ticker"><text class="sgn-belt" :class="{ down: disconnected }">{{ ticker }}</text></view>
+  <!-- L2 核心视窗：YOLOv8 挂果区实时监测 -->
+  <view class="orch-ws">
+    <view class="orch-ws__hd">
+      <view class="orch-ws__ttl">
+        <text class="orch-ai mono">YOLOv8</text>
+        <text class="orch-ws__name">挂果区实时监测</text>
+      </view>
+      <text class="orch-ws__src mono">{{ ws.running.value ? '分析中 ' + Math.floor(ws.monitor.value?.progress || 0) + '%' : ws.displayName.value }}</text>
+    </view>
 
-  <!-- 观测视窗(置顶,默认展开):检测画面是首页主视觉 -->
-  <view class="sgn-ws">
-    <view class="sgn-ws-hd" style="cursor:pointer" @click="wsOpen = !wsOpen">
-      <text class="sgn-ws-t">观测视窗 {{ wsOpen ? '▾' : '▸' }}</text>
-      <text class="sgn-ws-s">{{ ws.running.value ? '观测进行中 · ' + Math.floor(ws.monitor.value?.progress || 0) + '%' : ws.displayName.value }}</text>
+    <VideoPlayer v-if="ws.path.value" :path="ws.path.value" :autoplay="ws.running.value" />
+    <view v-else-if="heroShot?.snapshot" class="orch-shot" @click="host.openAlarm(heroShot)">
+      <image class="orch-shot__img" :src="store.media('captures/' + heroShot.snapshot)" mode="aspectFill" />
+      <text class="orch-shot__tr"><i class="orch-live-dot" />{{ ws.running.value ? '挂果区监测中' : '最近 AI 抓拍' }}</text>
+      <text class="orch-shot__bl mono">{{ heroShot.species }} {{ Math.round(heroShot.confidence * 100) }}% · 框选追踪</text>
+      <text class="orch-shot__br">🛡 三有保护</text>
     </view>
-    <view v-if="wsOpen" class="sgn-ws-bd">
-      <VideoPlayer v-if="ws.path.value" :path="ws.path.value" :autoplay="ws.running.value" />
-      <view v-else-if="heroShot?.snapshot" class="sgn-ws-shot" @click="host.openAlarm(heroShot)">
-        <image class="sgn-ws-img" :src="store.media('captures/' + heroShot.snapshot)" mode="aspectFill" />
-        <text class="sgn-ws-cap mono">最近抓拍 · {{ heroShot.species }} ×{{ heroShot.count }} · {{ shortTime(heroShot.at) }}</text>
-      </view>
-      <view v-else class="sgn-ws-empty"><text>{{ ws.displayName.value }} · 点击「开始观测」</text></view>
-      <FruitZonePicker />
-      <view class="sgn-ws-row">
-        <button class="sgn-ws-btn main" :disabled="ws.uploading.value || host.store.busy || ws.monitor.value?.status === 'stopping'" @click="ws.running.value ? ws.stop() : ws.start()">{{ ws.running.value ? '■ 停止观测' : '▶ 开始观测' }}</button>
-        <button class="sgn-ws-btn" :disabled="ws.running.value || ws.uploading.value || host.store.busy" @click="ws.choose">选择视频</button>
-      </view>
-      <view v-if="ws.uploading.value" class="sgn-ws-prog"><text class="lbl">上传 {{ ws.percent.value }}%</text><view class="bar"><view :style="{ width: ws.percent.value + '%' }"/></view></view>
-      <view v-if="ws.running.value" class="sgn-ws-prog"><text class="lbl">分析 {{ Math.floor(ws.monitor.value?.progress || 0) }}%</text><view class="bar"><view :style="{ width: (ws.monitor.value?.progress || 0) + '%' }"/></view></view>
-      <text v-if="ws.error.value" class="sgn-ws-err">{{ ws.error.value }}</text>
-      <text v-if="ws.sameVideo.value && ws.monitor.value?.result_ready && ws.monitor.value?.task_id" class="sgn-ws-err" style="color:var(--ink-500)">
-        结果已归档 ·
-        <a :href="store.media(`media/${ws.monitor.value!.task_id}/result.mp4`)+'&download=true'" style="color:inherit">下载结果视频</a>
-      </text>
+    <view v-else class="orch-empty">
+      <text class="orch-empty__t">{{ ws.displayName.value }}</text>
+      <text class="orch-empty__s">点击下方「开始检测」，启动 YOLOv8 实时识鸟</text>
     </view>
+
+    <view class="orch-ws__bar">
+      <button class="orch-btn main" :disabled="ws.uploading.value || host.store.busy || ws.monitor.value?.status === 'stopping'" @click="ws.running.value ? ws.stop() : ws.start()">
+        {{ ws.running.value ? '■ 停止检测' : '▶ 开始检测' }}
+      </button>
+      <button class="orch-btn" :disabled="ws.running.value || ws.uploading.value || host.store.busy" @click="ws.choose">选择视频</button>
+    </view>
+
+    <FruitZonePicker />
+
+    <view v-if="ws.uploading.value" class="orch-prog">
+      <text class="lbl mono">上传 {{ ws.percent.value }}%</text>
+      <view class="bar"><view :style="{ width: ws.percent.value + '%' }" /></view>
+    </view>
+    <view v-if="ws.running.value" class="orch-prog">
+      <text class="lbl mono">分析 {{ Math.floor(ws.monitor.value?.progress || 0) }}%</text>
+      <view class="bar"><view :style="{ width: (ws.monitor.value?.progress || 0) + '%' }" /></view>
+    </view>
+    <text v-if="ws.error.value" class="orch-err">{{ ws.error.value }}</text>
+    <text v-if="ws.sameVideo.value && ws.monitor.value?.result_ready && ws.monitor.value?.task_id" class="orch-archived">
+      结果已归档 ·
+      <a :href="store.media(`media/${ws.monitor.value!.task_id}/result.mp4`) + '&download=true'" style="color:inherit;font-weight:800">下载带框视频</a>
+    </text>
   </view>
 
-  <!-- 本次检测汇总卡(一检一记):检测完成自动出现,紧跟视窗,3D 深链复现驱赶 -->
-  <view v-if="showSummary" class="sgn-sum">
-    <view class="sgn-sum-hd">
-      <text class="sgn-sum-t">本次检测</text>
-      <text v-if="summary" class="sgn-sum-badge mono">{{ summary.species.length }} 种 · {{ totalBirds }} 只</text>
-      <text v-else class="sgn-sum-badge sgn-sum-badge--idle mono">汇总中…</text>
+  <!-- 本次检测汇总卡（一检一记） -->
+  <view v-if="showSummary" class="orch-sum">
+    <view class="orch-sum__hd">
+      <text class="orch-sum__t">本次检测汇总</text>
+      <text v-if="summary" class="orch-sum__badge mono">{{ summary.species.length }} 种 · {{ totalBirds }} 只</text>
+      <text v-else class="orch-sum__badge is-idle mono">汇总中…</text>
     </view>
     <template v-if="summary">
-      <view v-for="s in summary.species" :key="s.species" class="sgn-sum-row">
-        <text class="sp">{{ s.species }}</text><view class="dots"/><text class="n mono">{{ s.peak_count }}</text>
+      <view v-for="s in summary.species" :key="s.species" class="orch-sum__row">
+        <text class="sp">{{ s.species }}</text><view class="dots" /><text class="n mono">{{ s.peak_count }} 只</text>
       </view>
-      <text v-if="!summary.species.length" class="sgn-sum-empty">本次未检出鸟类 — 结果已归档，可回看完整视频</text>
-      <text v-if="noAlarmHint" class="sgn-sum-diag">{{ noAlarmHint }}</text>
-      <text class="sgn-sum-meta">逐帧明细与回放已归档到「检测记录」 · 检测中产生 {{ summary.alarms.length }} 条告警</text>
-      <view class="sgn-sum-btns">
-        <button class="sgn-sum-btn ghost" @click="goRecord">查看记录</button>
-        <button class="sgn-sum-btn" @click="host.openScene(ws.monitor.value?.task_id)">3D 场景复现驱赶</button>
+      <text v-if="!summary.species.length" class="orch-sum__empty">本次未检出鸟类 — 结果已归档，可回看完整视频</text>
+      <text v-if="noAlarmHint" class="orch-sum__diag">{{ noAlarmHint }}</text>
+      <text class="orch-sum__meta">逐帧明细与回放已归档到「记录」 · 本次产生 {{ summary.alarms.length }} 条告警</text>
+      <view class="orch-sum__btns">
+        <button class="orch-sum__btn ghost" @click="goRecord">查看记录</button>
+        <button class="orch-sum__btn" @click="host.openScene(ws.monitor.value?.task_id)">3D 场景复现驱赶</button>
       </view>
     </template>
   </view>
 
-  <!-- 挂杆 + 信号牌 + 等级牌桌 -->
-  <view class="sgn-mast">
-    <view class="sgn-rail"/>
-    <view class="sgn-chain" style="left:87px"/><view class="sgn-chain" style="left:101px"/>
-    <view class="sgn-plate" :class="['lv' + level, { 'is-kick': plateKick }]">
-      <text class="sgn-plate-no">鸟情信号 · 待处理等级</text>
-      <text class="sgn-plate-big" :class="{ 'sgn-quiet': level === 0 }"><FlapText :value="plateChar" /></text>
-      <text class="sgn-plate-nm">{{ level === 0 ? '观测平静 · 无待处理' : level === 1 ? '偶发到访 · 保持记录' : level === 2 ? '鸟情频繁 · 建议值守' : '鸟群密集 · 建议驱离' }}</text>
-      <text class="sgn-plate-en">SIGNAL {{ level > 0 ? ['','I','II','III'][level] : 'QUIET' }} · {{ pendingCount }} 条待处理</text>
-    </view>
-    <view class="sgn-levels">
-      <text class="sgn-levels-hd">待处理等级表</text>
-      <view class="sgn-lv" :class="{ cur: level === 1 }"><view class="sq" style="background:#f5c400;color:#111"><text>1</text></view><view class="t"><text class="t1">偶发到访</text><text class="t2">保持记录 · 无需处理</text></view></view>
-      <view class="sgn-lv" :class="{ cur: level === 2 }"><view class="sq" style="background:#e07a18"><text>2</text></view><view class="t"><text class="t1">频繁活动</text><text class="t2">建议值守 · 关注返场</text></view></view>
-      <view class="sgn-lv" :class="{ cur: level === 3 }"><view class="sq" style="background:#d3212c"><text>3</text></view><view class="t"><text class="t1">密集取食</text><text class="t2">待处理 {{ pendingCount }} 条 · 建议驱离</text></view></view>
-    </view>
-  </view>
-
-  <!-- 最新鸟情条:最新一报 + 待处理计数,处置在告警墙 -->
-  <view class="sgn-strip" @click="host.nav('alarms')">
-    <view class="strip-hd">
-      <text class="strip-t">最新鸟情</text>
-      <text class="strip-n mono" :class="{ zero: !pendingCount }">待处理 <OdometerNum :value="pendingCount" /></text>
-    </view>
-    <view class="strip-bd">
-      <template v-if="latest">
-        <text class="strip-sp">{{ latest.species }} <text class="x mono">×{{ latest.count }}</text></text>
-        <text class="strip-m mono">{{ shortTime(latest.at) }} · {{ latest.site }} · 置信 {{ Math.round(latest.confidence * 100) }}%</text>
-        <text class="strip-st" :class="{ run: latest.status !== 'new' }">{{ latest.status === 'new' ? '待处理' : '执行中' }}</text>
-      </template>
-      <template v-else>
-        <text class="strip-sp">暂无进行中鸟情</text>
-        <text class="strip-m">历史见「记录」页</text>
-      </template>
-    </view>
-    <view class="strip-go">
-      <text>打开告警墙 · 逐条处置</text>
-      <text class="sub">挂牌墙 · 筛选 · 历史 ›</text>
-    </view>
-  </view>
-
-  <!-- 应急驱离条:一键升起(方式/时长在升降页调整) -->
-  <view class="sgn-emg">
-    <view class="emg-cfg">
-      <text class="cfg-t">应急驱离</text>
-      <text class="cfg-cur mono">{{ modeCn[host.mode] }} · {{ host.duration }} 秒</text>
-      <text class="cfg-link" @click.stop="host.nav('control')">去调整 ›</text>
-    </view>
-    <button class="emg-btn" :class="{ off: !canRepel && !host.store.active, run: !!host.store.active }" :disabled="!canRepel" @click="requestRepel">
-      <i class="flag"><i class="flagdot" :class="{ up: !!host.store.active }"/></i>
-      <view class="emg-main">
-        <text class="emg-t">升起驱离信号</text>
-        <text class="emg-s mono">{{ host.offline ? '设备离线 · 无法升起' : host.store.active ? '信号升空中 · ' + Math.max(0, host.remaining) + 's' : '关联 ' + (tags[0]?.id ?? '手动操作') + ' · 人工确认后执行' }}</text>
+  <!-- L3 决策与快操：最新带抓拍鸟情条 -->
+  <view class="orch-latest" @click="host.nav('alarms')">
+    <template v-if="latest">
+      <image v-if="latest.snapshot" class="orch-latest__snap" :src="store.media('captures/' + latest.snapshot)" mode="aspectFill" />
+      <view v-else class="orch-latest__snap is-empty"><text class="mono">AI</text></view>
+      <view class="orch-latest__mid">
+        <view class="orch-latest__r1">
+          <text class="orch-latest__sp">{{ latest.species }}</text>
+          <text class="orch-latest__x mono">×{{ latest.count }}</text>
+          <text v-if="latestGuide" class="orch-latest__eco" :class="'is-' + latestGuide.level">🛡 {{ LEVEL_META[latestGuide.level].label }}</text>
+        </view>
+        <text class="orch-latest__m mono">{{ shortTime(latest.at) }} · {{ latest.site }} · 置信 {{ Math.round(latest.confidence * 100) }}%</text>
       </view>
+      <text class="orch-latest__go">{{ latest.status === 'new' ? '处置 ›' : '执行中' }}</text>
+    </template>
+    <template v-else>
+      <view class="orch-latest__snap is-calm"><text class="mono">OK</text></view>
+      <view class="orch-latest__mid">
+        <text class="orch-latest__sp">当前无待确认鸟情</text>
+        <text class="orch-latest__m">历史抓拍与回放见「记录」页</text>
+      </view>
+      <text class="orch-latest__go ghost">告警墙 ›</text>
+    </template>
+  </view>
+
+  <!-- L3 生态声光驱离主控条 -->
+  <view class="orch-repel" :class="{ off: !canRepel && !host.store.active, run: !!host.store.active }">
+    <view class="orch-repel__rail"><i class="flagdot" :class="{ up: !!host.store.active }" /></view>
+    <button class="orch-repel__main" :disabled="!canRepel" @click="requestRepel">
+      <view class="orch-repel__txt">
+        <text class="orch-repel__t">▲ 启动生态声光驱离</text>
+        <text class="orch-repel__s mono">
+          {{ host.offline ? '设备离线 · 无法下发' : host.store.active ? '声光驱离执行中 · 剩余 ' + Math.max(0, host.remaining) + 's' : '非接触温和惊离 · 人工确认后执行' }}
+        </text>
+      </view>
+      <text class="orch-repel__cfg mono" @click.stop="host.nav('control')">{{ modeCn[host.mode] }}·{{ host.duration }}s ⚙</text>
     </button>
   </view>
 
-  <!-- 今日观测带 -->
-  <view class="sgn-obs">
-    <view><text class="b mono"><OdometerNum :value="stats ? stats.breakdown.new + stats.breakdown.processing + stats.breakdown.handled + stats.breakdown.ignored : 0" /></text><text class="s">今日告警</text></view>
-    <view><text class="b mono"><OdometerNum :value="stats?.exec.completed ?? 0" /></text><text class="s">执行完成</text></view>
-    <view><text class="b mono">{{ fmtSec(stats?.exec.avg_start_seconds) }}</text><text class="s">平均响应</text></view>
-    <view><text class="b mono">{{ stats?.exec.dual_share == null ? '暂无' : Math.round(stats.exec.dual_share * 100) + '%' }}</text><text class="s">双模占比</text></view>
+  <!-- L4 4 列深林绿青柠翻牌统计带 -->
+  <view class="orch-stats">
+    <view class="orch-stat"><text class="b mono"><OdometerNum :value="todayTotal" /></text><text class="s">今日告警</text></view>
+    <view class="orch-stat"><text class="b mono"><OdometerNum :value="stats?.exec.completed ?? 0" /></text><text class="s">执行完成</text></view>
+    <view class="orch-stat"><text class="b mono">{{ fmtSec(stats?.exec.avg_start_seconds) }}</text><text class="s">平均响应</text></view>
+    <view class="orch-stat"><text class="b mono">{{ stats?.exec.dual_share == null ? '暂无' : Math.round(stats.exec.dual_share * 100) + '%' }}</text><text class="s">双模占比</text></view>
   </view>
-  <text class="sgn-foot">注：驱鸟设备为模拟执行器，运行记录不代表真实硬件驱鸟效果</text>
+
+  <text class="orch-foot">模拟执行器演示环境 · 护果同时守护野生鸟类</text>
+
+  <!-- 预警等级说明弹层（点击 L1 左侧等级徽标查看，不再常驻占用首页首屏） -->
+  <view v-if="levelModal" class="qh-mask qh-mask--center is-open" @click.self="levelModal = false">
+    <view class="qh-dialog">
+      <view class="qh-dialog__titlerow">
+        <text class="qh-dialog__title">鸟情待处理预警分级</text>
+        <button class="qh-iconbtn--sm" aria-label="关闭预警分级说明" @click="levelModal = false">×</button>
+      </view>
+      <view class="lv-list">
+        <view class="lv-item" :class="{ cur: level === 0 }"><text class="sq lv0">静</text><view><text class="t1">观测平稳（0 条待处理）</text><text class="t2">果园挂果区暂无待确认鸟情</text></view></view>
+        <view class="lv-item" :class="{ cur: level === 1 }"><text class="sq lv1">1</text><view><text class="t1">轻度鸟情（1 条待处理）</text><text class="t2">偶发到访 · 核对抓拍，三有保护鸟建议温和声波</text></view></view>
+        <view class="lv-item" :class="{ cur: level === 2 }"><text class="sq lv2">2</text><view><text class="t1">频繁活动（2 条待处理）</text><text class="t2">建议重点值守，留意同物种短期返场习惯化</text></view></view>
+        <view class="lv-item" :class="{ cur: level === 3 }"><text class="sq lv3">3</text><view><text class="t1">密集高危（≥3 条待处理）</text><text class="t2">鸟群集中取食 · 建议启动声光双模非接触驱散</text></view></view>
+      </view>
+      <button class="qh-btn qh-btn--primary" @click="levelModal = false">知道了</button>
+    </view>
+  </view>
 </template>
 
 <style scoped>
-.sgn-head { background:#191919; color:#f2f1ea; padding:10px 14px 8px; display:flex; justify-content:space-between; align-items:center; gap:10px; }
-.sgn-head-left { display:flex; flex-direction:column; gap:2px; min-width:0; }
-.sgn-3d { border:1px solid #f5c400; background:transparent; color:#f5c400; font-size:10px; letter-spacing:2px; padding:5px 9px; font-family:var(--font-num); font-weight:700; cursor:pointer; flex-shrink:0; }
-.sgn-3d:active { background:rgba(245,196,0,.18); }
-.sgn-title { font-size:21px; font-weight:900; letter-spacing:6px; }
-.sgn-en { font-size:8.5px; letter-spacing:2px; color:#9a9a92; font-family:var(--font-num); font-weight:700; }
-/* 跑马灯 */
-.sgn-ticker { background:#f5c400; border-top:2px solid #191919; border-bottom:2px solid #191919; overflow:hidden; height:26px; display:flex; align-items:center; }
-.sgn-belt { white-space:nowrap; font-size:11px; font-weight:800; letter-spacing:1px; color:#191919; padding-left:100%; animation:qhTicker 18s linear infinite; }
-.sgn-belt.down { background:#d3212c; color:#fff; margin-left:-100%; padding:6px 14px; animation:none; }
-/* 挂杆区 */
-.sgn-mast { position:relative; height:206px; padding:0; margin-top:6px; }
-.sgn-rail { position:absolute; left:0; right:0; top:6px; height:5px; background:#191919; }
-.sgn-chain { position:absolute; top:10px; width:0; height:34px; border-left:2px dashed #191919; }
-.sgn-plate { position:absolute; left:10px; top:44px; width:168px; background:#d3212c; border:3px solid #191919; color:#fff; text-align:center; padding:14px 0 12px; box-shadow:5px 6px 0 rgba(25,25,25,.28); transform-origin:50% -30px; animation:qhSway 6s ease-in-out infinite; display:flex; flex-direction:column; gap:2px; }
-.sgn-plate.is-kick { animation:qhPlateImpulse 700ms cubic-bezier(.3,.7,.4,1), qhSway 6s ease-in-out infinite; }
-.sgn-plate.lv2 { background:#e07a18; }
-.sgn-plate.lv1 { background:#f5c400; color:#191919; border-color:#191919; }
-.sgn-plate.lv1 .sgn-plate-nm { border-color:rgba(25,25,25,.4); }
-.sgn-plate.lv0 { background:#ecebe2; color:#191919; border-color:#6f6f68; }
-.sgn-plate-no { font-size:10px; letter-spacing:3px; font-weight:900; }
-.sgn-plate-big { font-size:64px; font-weight:900; line-height:1.05; }
-.sgn-plate-big.sgn-quiet { font-size:44px; }
-.sgn-plate-nm { font-size:12px; font-weight:900; letter-spacing:1px; white-space:nowrap; border-top:2px solid rgba(255,255,255,.6); margin:4px 10px 0; padding-top:6px; }
-.sgn-plate.lv0 .sgn-plate-nm { border-color:rgba(25,25,25,.4); }
-.sgn-plate-en { font-size:8px; letter-spacing:2px; opacity:.85; font-family:var(--font-num); font-weight:700; }
-/* 等级牌桌 */
-.sgn-levels { position:absolute; right:4px; top:40px; width:152px; }
-.sgn-levels-hd { font-size:10px; font-weight:900; letter-spacing:3px; border-bottom:2px solid #191919; padding-bottom:5px; margin-bottom:8px; display:block; color:#191919; }
-.sgn-lv { display:flex; gap:7px; align-items:flex-start; margin-bottom:9px; opacity:.78; }
-.sgn-lv.cur { opacity:1; }
-.sgn-lv .sq { width:28px; height:28px; flex-shrink:0; border:2px solid #191919; display:flex; align-items:center; justify-content:center; font-weight:900; font-size:14px; color:#fff; }
-.sgn-lv .t { display:flex; flex-direction:column; gap:1px; }
-.sgn-lv .t1 { font-size:10.5px; font-weight:800; color:#191919; }
-.sgn-lv .t2 { font-size:9px; color:#55554f; }
-/* 最新鸟情条(替代挂牌告警区) */
-.sgn-strip { margin:12px 0 0; border:2px solid #191919; background:var(--surface-card); box-shadow:3px 4px 0 var(--shadow-ink); cursor:pointer; }
-.strip-hd { display:flex; align-items:center; gap:8px; padding:8px 11px; border-bottom:1px dashed #6f6f68; }
-.strip-t { font-size:11px; font-weight:900; letter-spacing:1px; }
-.strip-n { margin-left:auto; font-size:9.5px; font-weight:900; background:#d3212c; color:#fff; padding:1px 7px; }
-.strip-n.zero { background:var(--surface-muted); color:var(--ink-400); }
-.strip-bd { display:flex; align-items:center; gap:8px; padding:9px 11px; }
-.strip-sp { font-size:14px; font-weight:900; min-width:0; overflow-wrap:anywhere; }
-.strip-sp .x { font-size:10px; background:#191919; color:#f5c400; padding:1px 6px; }
-.strip-m { font-size:9px; color:var(--ink-400); flex:1; min-width:0; }
-.strip-st { flex-shrink:0; font-size:9.5px; font-weight:900; border:2px solid #191919; padding:2px 8px; transform:rotate(-3deg); background:#d3212c; border-color:#d3212c; color:#fff; }
-.strip-st.run { background:#f5c400; border-color:#191919; color:#191919; }
-.strip-go { display:flex; justify-content:space-between; align-items:center; gap:8px; border-top:2px solid #191919; padding:8px 11px; font-size:11px; font-weight:900; background:#191919; color:#f5c400; }
-.strip-go .sub { font-size:9px; color:#9a9a92; font-weight:700; text-align:right; }
-/* 应急驱离条(替代升降控制面板) */
-.sgn-emg { margin:10px 0 0; border:2px solid #191919; background:var(--surface-card); box-shadow:3px 4px 0 var(--shadow-ink); }
-.emg-cfg { display:flex; align-items:center; gap:8px; padding:8px 11px; border-bottom:1px dashed #6f6f68; }
-.cfg-t { font-size:11px; font-weight:900; letter-spacing:1px; }
-.cfg-cur { margin-left:auto; font-size:10px; font-weight:700; border:1px solid #191919; padding:2px 8px; color:#191919; }
-.cfg-link { font-size:10px; font-weight:900; color:#d3212c; text-decoration:underline; cursor:pointer; flex-shrink:0; }
-.emg-btn { display:flex; align-items:center; width:100%; background:#191919; border:0; cursor:pointer; padding:0; }
-.emg-btn .flag { width:14px; align-self:stretch; background:repeating-linear-gradient(-45deg,#f5c400 0 9px,#191919 9px 18px); border-right:2px solid #f5c400; position:relative; }
-/* 旗点沿按钮左斜纹桅杆升降:执行中升起,完成降下(状态绑定,不永动) */
-.emg-btn .flagdot { position:absolute; left:4px; bottom:8px; width:6px; height:6px; background:#f5c400; border:1px solid #191919; transition:bottom 400ms ease-in; }
-.emg-btn .flagdot.up { bottom:calc(100% - 14px); transition:bottom 500ms cubic-bezier(.3,.7,.2,1); }
-/* 执行中保持黑底饱和警示(不被 off/disabled 读反为禁用;压过框架 uni-button[disabled] 默认底) */
-.emg-btn.run, .emg-btn.run[disabled] { opacity:1; cursor:default; background:#191919; }
-.emg-btn.run .flag { background:repeating-linear-gradient(-45deg,#f5c400 0 9px,#191919 9px 18px); }
-.emg-btn.run .emg-t { color:#f5c400; }
-.emg-btn.run .emg-s { color:#c9c9c0; }
-.emg-main { flex:1; text-align:center; padding:11px 0 10px; min-width:0; }
-.emg-t { display:block; color:#f5c400; font-size:14px; font-weight:900; letter-spacing:4px; }
-.emg-s { display:block; text-align:center; font-size:9px; color:#9a9a92; letter-spacing:1px; margin-top:2px; }
-.emg-btn.off, .emg-btn[disabled] { opacity:.55; }
-/* 观测工作区 */
-.sgn-ws { margin-top:12px; border:2px solid #191919; background:var(--surface-card); }
-.sgn-ws-hd { display:flex; justify-content:space-between; align-items:center; padding:9px 12px; }
-.sgn-ws-t { font-size:12px; font-weight:900; letter-spacing:2px; }
-.sgn-ws-s { font-size:9px; color:var(--ink-400); font-family:var(--font-num); font-weight:700; }
-.sgn-ws-bd { padding:0 12px 12px; display:flex; flex-direction:column; gap:9px; }
-.sgn-ws-empty { height:150px; border:2px solid #191919; background:#191919; display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; color:#c9c9c0; }
-.sgn-ws-shot { position:relative; border:2px solid #191919; height:190px; overflow:hidden; cursor:pointer; background:#191919; }
-.sgn-ws-img { width:100%; height:100%; display:block; }
-.sgn-ws-cap { position:absolute; left:0; bottom:0; background:#191919; color:#f5c400; font-size:10px; font-weight:700; padding:3px 8px; letter-spacing:.5px; }
-.sgn-ws-btn.main { background:#191919; color:#f5c400; }
-.sgn-ws-btn.main[disabled] { background:var(--surface-sunken); color:var(--ink-400); }
-.sgn-ws-row { display:flex; gap:8px; }
-.sgn-ws-btn { flex:1; min-height:36px; border:2px solid #191919; border-radius:0; background:var(--surface-card); font-size:12px; font-weight:800; letter-spacing:1px; color:#191919; }
-.sgn-ws-btn[disabled] { background:var(--surface-sunken); color:var(--ink-400); }
-.sgn-ws-prog { display:flex; align-items:center; gap:8px; }
-.sgn-ws-prog .lbl { font-size:10px; font-weight:800; font-family:var(--font-num); white-space:nowrap; }
-.sgn-ws-prog .bar { flex:1; height:10px; border:2px solid #191919; }
-.sgn-ws-prog .bar view { height:100%; background:#191919; }
-.sgn-ws-err { font-size:10px; color:#d3212c; font-weight:700; }
-/* 本次检测汇总卡 */
-.sgn-sum { margin-top:12px; border:2px solid #191919; background:var(--surface-card); box-shadow:3px 4px 0 var(--shadow-ink); animation:qhThunk 160ms steps(2, end) both; }
-.sgn-sum-hd { display:flex; align-items:center; justify-content:space-between; padding:9px 12px; border-bottom:2px solid #191919; }
-.sgn-sum-t { font-size:12px; font-weight:900; letter-spacing:2px; }
-.sgn-sum-badge { font-size:10px; font-weight:900; background:#f5c400; border:2px solid #191919; padding:2px 8px; color:#191919; }
-.sgn-sum-badge--idle { background:var(--surface-muted); color:var(--ink-400); border-color:var(--ink-400); }
-.sgn-sum-row { display:flex; align-items:baseline; gap:8px; padding:7px 12px; border-bottom:1px dashed var(--line-strong); }
-.sgn-sum-row .sp { font-size:13px; font-weight:900; }
-.sgn-sum-row .dots { flex:1; border-bottom:2px dotted #6f6f68; transform:translateY(-3px); }
-.sgn-sum-row .n { font-size:15px; font-weight:700; }
-.sgn-sum-empty { display:block; padding:8px 12px; font-size:10.5px; color:var(--ink-400); }
-.sgn-sum-diag { display:block; margin:8px 12px 0; padding:7px 9px; border:1.5px dashed #191919; background:var(--surface-sunken); font-size:10px; color:var(--ink-700); line-height:1.5; }
-.sgn-sum-meta { display:block; padding:7px 12px 0; font-size:9px; color:var(--ink-400); }
-.sgn-sum-btns { display:flex; gap:8px; padding:10px 12px 12px; }
-.sgn-sum-btn { flex:1; min-height:36px; border:2px solid #191919; border-radius:0; background:#191919; color:#f5c400; font-size:12px; font-weight:900; letter-spacing:1px; cursor:pointer; }
-.sgn-sum-btn.ghost { background:var(--surface-card); color:#191919; }
-/* 今日观测带 */
-.sgn-obs { display:flex; margin-top:12px; border:2px solid #191919; background:var(--surface-card); }
-.sgn-obs > view { flex:1; text-align:center; padding:9px 0 8px; border-right:2px solid #191919; display:flex; flex-direction:column; gap:2px; }
-.sgn-obs > view:last-child { border-right:0; }
-.sgn-obs .b { font-size:18px; font-weight:700; color:#191919; }
-.sgn-obs .s { font-size:8.5px; letter-spacing:2px; color:var(--ink-400); font-weight:700; }
-.sgn-foot { display:block; text-align:center; font-size:9.5px; color:var(--ink-400); padding:6px 8px 10px; }
+/* ===== L1 融合状态横额 ===== */
+.orch-hero {
+  background: #1b4332;
+  color: #f2f7f4;
+  border: 2px solid #163327;
+  box-shadow: 3px 3px 0 var(--shadow-ink);
+  padding: 9px 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.orch-hero.down { background: #7f1d1d; }
+.orch-lv {
+  width: 48px;
+  height: 48px;
+  border: 2px solid #f2f7f4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.orch-lv.is-kick { animation: qhPlateImpulse 700ms cubic-bezier(.3,.7,.4,1); }
+.orch-lv.lv0 { background: #e5eee8; color: #163327; }
+.orch-lv.lv1 { background: #e09f24; color: #0f291e; }
+.orch-lv.lv2 { background: #d97706; color: #ffffff; }
+.orch-lv.lv3 { background: #c93135; color: #ffffff; }
+.orch-lv__num { font-size: 20px; font-weight: 900; line-height: 1; }
+.orch-lv__tag { font-size: 7.5px; font-weight: 900; margin-top: 2px; letter-spacing: .5px; }
+.orch-hero__mid { flex: 1; min-width: 0; cursor: pointer; display: flex; flex-direction: column; gap: 3px; }
+.orch-hero__t { font-size: 13.5px; font-weight: 900; letter-spacing: .8px; color: #ffffff; }
+.orch-hero__s { font-size: 9.5px; color: #b9d2c5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.orch-3d {
+  border: 1.5px solid #c8e858;
+  border-radius: 0;
+  background: rgba(200, 232, 88, 0.12);
+  color: #c8e858;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  padding: 5px 8px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.orch-3d:active { background: rgba(200, 232, 88, 0.25); }
+
+/* ===== L2 YOLOv8 核心视窗 ===== */
+.orch-ws {
+  border: 2px solid #163327;
+  background: var(--surface-card);
+  box-shadow: 3px 3px 0 var(--shadow-ink);
+  padding: 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.orch-ws__hd { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.orch-ws__ttl { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.orch-ai { background: #1b4332; color: #c8e858; font-size: 9.5px; font-weight: 900; padding: 1px 6px; flex-shrink: 0; }
+.orch-ws__name { font-size: 12px; font-weight: 900; color: #163327; }
+.orch-ws__src { font-size: 9.5px; color: var(--ink-400); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
+
+.orch-shot {
+  position: relative;
+  height: 184px;
+  border: 2px solid #163327;
+  background: #12241b;
+  overflow: hidden;
+  cursor: pointer;
+}
+.orch-shot__img { width: 100%; height: 100%; display: block; }
+.orch-shot__tr {
+  position: absolute; top: 6px; right: 6px;
+  background: #1b4332; border: 1px solid #c8e858; color: #c8e858;
+  font-size: 9px; font-weight: 900; padding: 2px 6px;
+  display: inline-flex; align-items: center; gap: 4px;
+}
+.orch-live-dot { width: 6px; height: 6px; background: #c8e858; border-radius: 50%; display: inline-block; }
+.orch-shot__bl {
+  position: absolute; left: 6px; bottom: 6px;
+  background: rgba(15, 41, 30, 0.9); color: #c8e858;
+  font-size: 9.5px; font-weight: 800; padding: 2px 7px;
+}
+.orch-shot__br {
+  position: absolute; right: 6px; bottom: 6px;
+  background: #fef7e6; border: 1.5px solid #163327; color: #163327;
+  font-size: 8.5px; font-weight: 900; padding: 1px 6px;
+}
+
+.orch-empty {
+  height: 150px; border: 2px solid #163327; background: #12241b;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+}
+.orch-empty__t { font-size: 12px; font-weight: 800; color: #c8e858; }
+.orch-empty__s { font-size: 10px; color: #a7bdb2; }
+
+.orch-ws__bar { display: flex; gap: 7px; }
+.orch-btn {
+  flex: 0.85;
+  min-height: 36px;
+  border: 2px solid #163327;
+  border-radius: 0;
+  background: var(--surface-card);
+  color: #163327;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.orch-btn.main { flex: 1.35; background: #1b4332; color: #c8e858; font-weight: 900; letter-spacing: 1px; }
+.orch-btn[disabled] { opacity: .5; cursor: default; }
+
+.orch-prog { display: flex; align-items: center; gap: 8px; }
+.orch-prog .lbl { font-size: 10px; font-weight: 800; white-space: nowrap; color: #163327; }
+.orch-prog .bar { flex: 1; height: 9px; border: 2px solid #163327; background: #e5eee8; }
+.orch-prog .bar view { height: 100%; background: #1b4332; }
+.orch-err { font-size: 10px; color: #c93135; font-weight: 700; }
+.orch-archived { font-size: 10px; color: var(--ink-500); font-weight: 700; }
+
+/* ===== 本次检测汇总 ===== */
+.orch-sum {
+  border: 2px solid #163327; background: var(--surface-card);
+  box-shadow: 3px 3px 0 var(--shadow-ink);
+  animation: qhThunk 160ms steps(2, end) both;
+}
+.orch-sum__hd { display: flex; align-items: center; justify-content: space-between; padding: 8px 11px; border-bottom: 2px solid #163327; }
+.orch-sum__t { font-size: 12px; font-weight: 900; letter-spacing: 1px; color: #163327; }
+.orch-sum__badge { font-size: 10px; font-weight: 900; background: #c8e858; border: 1.5px solid #163327; padding: 1px 8px; color: #0f291e; }
+.orch-sum__badge.is-idle { background: #e5eee8; color: var(--ink-400); }
+.orch-sum__row { display: flex; align-items: baseline; gap: 8px; padding: 6px 11px; border-bottom: 1px dashed var(--line-soft); }
+.orch-sum__row .sp { font-size: 12.5px; font-weight: 900; }
+.orch-sum__row .dots { flex: 1; border-bottom: 2px dotted var(--ink-300); transform: translateY(-3px); }
+.orch-sum__row .n { font-size: 13.5px; font-weight: 800; color: #1b4332; }
+.orch-sum__empty { display: block; padding: 8px 11px; font-size: 10.5px; color: var(--ink-400); }
+.orch-sum__diag { display: block; margin: 7px 11px 0; padding: 6px 8px; border: 1.5px dashed #163327; background: #e5eee8; font-size: 10px; color: var(--ink-700); line-height: 1.5; }
+.orch-sum__meta { display: block; padding: 6px 11px 0; font-size: 9px; color: var(--ink-400); }
+.orch-sum__btns { display: flex; gap: 8px; padding: 9px 11px 11px; }
+.orch-sum__btn { flex: 1; min-height: 34px; border: 2px solid #163327; border-radius: 0; background: #1b4332; color: #c8e858; font-size: 11.5px; font-weight: 900; cursor: pointer; }
+.orch-sum__btn.ghost { background: var(--surface-card); color: #163327; }
+
+/* ===== L3 最新抓拍鸟情条 ===== */
+.orch-latest {
+  border: 2px solid #163327;
+  background: var(--surface-card);
+  box-shadow: 3px 3px 0 var(--shadow-ink);
+  padding: 8px 9px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+}
+.orch-latest__snap { width: 48px; height: 48px; border: 2px solid #163327; flex-shrink: 0; background: #12241b; }
+.orch-latest__snap.is-empty, .orch-latest__snap.is-calm {
+  display: flex; align-items: center; justify-content: center;
+  background: #e5eee8; color: #1b4332; font-size: 11px; font-weight: 900;
+}
+.orch-latest__mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.orch-latest__r1 { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.orch-latest__sp { font-size: 13.5px; font-weight: 900; color: #163327; }
+.orch-latest__x { font-size: 9.5px; font-weight: 900; background: #1b4332; color: #c8e858; padding: 1px 5px; }
+.orch-latest__eco { font-size: 8.5px; font-weight: 800; padding: 0 5px; border: 1px solid #265943; background: #e5eee8; color: #1b4332; }
+.orch-latest__eco.is-high { border-color: #c93135; background: #fdeeee; color: #c93135; }
+.orch-latest__eco.is-mid { border-color: #e09f24; background: #fef7e6; color: #8c5a00; }
+.orch-latest__m { font-size: 9.5px; color: var(--ink-400); }
+.orch-latest__go {
+  background: #1b4332; color: #c8e858;
+  font-size: 10px; font-weight: 900; padding: 6px 9px; flex-shrink: 0;
+}
+.orch-latest__go.ghost { background: #e5eee8; color: #163327; border: 1.5px solid #163327; }
+
+/* ===== L3 生态声光驱离条 ===== */
+.orch-repel {
+  display: flex; align-items: stretch;
+  border: 2px solid #163327;
+  background: #163327;
+  box-shadow: 3px 3px 0 var(--shadow-ink);
+}
+.orch-repel.off { opacity: .62; }
+.orch-repel__rail {
+  width: 13px; flex-shrink: 0; position: relative;
+  background: repeating-linear-gradient(-45deg, #c8e858 0 6px, #163327 6px 12px);
+  border-right: 2px solid #c8e858;
+}
+.orch-repel__rail .flagdot {
+  position: absolute; left: 3px; bottom: 7px; width: 6px; height: 6px;
+  background: #c8e858; border: 1px solid #163327; transition: bottom 400ms ease-in;
+}
+.orch-repel__rail .flagdot.up { bottom: calc(100% - 13px); transition: bottom 500ms cubic-bezier(.3,.7,.2,1); }
+.orch-repel__main {
+  flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 9px 10px; background: transparent; border: 0; border-radius: 0; text-align: left; cursor: pointer;
+}
+.orch-repel.run .orch-repel__main[disabled] { opacity: 1; background: #163327; cursor: default; }
+.orch-repel__txt { flex: 1; min-width: 0; }
+.orch-repel__t { display: block; color: #c8e858; font-size: 13px; font-weight: 900; letter-spacing: 1.5px; }
+.orch-repel__s { display: block; color: #b9d2c5; font-size: 9px; margin-top: 2px; }
+.orch-repel__cfg {
+  border: 1.5px solid #c8e858; color: #c8e858;
+  font-size: 9.5px; font-weight: 800; padding: 3px 7px; flex-shrink: 0;
+}
+
+/* ===== L4 深林绿翻牌统计带 ===== */
+.orch-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.orch-stat {
+  background: #163327; border: 2px solid #163327;
+  padding: 7px 2px; text-align: center; display: flex; flex-direction: column; gap: 2px;
+}
+.orch-stat .b { font-size: 16px; font-weight: 900; color: #c8e858; }
+.orch-stat .s { font-size: 8.5px; color: #b9d2c5; font-weight: 700; }
+
+.orch-foot { display: block; text-align: center; font-size: 9.5px; color: var(--ink-400); padding: 2px 6px 8px; }
+
+/* ===== 等级说明弹窗列表 ===== */
+.lv-list { display: flex; flex-direction: column; gap: 8px; }
+.lv-item { display: flex; align-items: center; gap: 9px; padding: 7px 8px; border: 1.5px solid var(--line-soft); background: var(--surface-card); }
+.lv-item.cur { border: 2px solid #163327; background: #e5eee8; }
+.lv-item .sq { width: 28px; height: 28px; flex-shrink: 0; border: 2px solid #163327; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 900; }
+.lv-item .sq.lv0 { background: #e5eee8; color: #163327; }
+.lv-item .sq.lv1 { background: #e09f24; color: #0f291e; }
+.lv-item .sq.lv2 { background: #d97706; color: #ffffff; }
+.lv-item .sq.lv3 { background: #c93135; color: #ffffff; }
+.lv-item .t1 { display: block; font-size: 11.5px; font-weight: 900; color: #163327; }
+.lv-item .t2 { display: block; font-size: 9.5px; color: var(--ink-500); margin-top: 2px; line-height: 1.4; }
 </style>

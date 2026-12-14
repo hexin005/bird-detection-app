@@ -199,7 +199,7 @@ onBeforeUnmount(() => {
 .twc__place{flex:1;min-width:0;display:flex;align-items:center;gap:5px;font-size:10px;font-weight:700;cursor:pointer;overflow:hidden;white-space:nowrap}
 .twc__place svg{flex-shrink:0}.twc__city{flex-shrink:0;max-width:72px;overflow:hidden;text-overflow:ellipsis}.twc__weather{flex-shrink:0;color:var(--ink-600)}
 .twc__risk{flex-shrink:0;font-size:9px;font-weight:900;padding:1px 5px;border:1px solid var(--ink-900);background:var(--surface-sunken);color:var(--ink-900)}
-.twc__risk.is-high{background:#f5c400;color:#191919}
+.twc__risk.is-high{background:#fef7e6;color:#8c5a00}
 .twc__forecast{font-size:10.5px;padding:6px 8px;border:1.5px solid var(--ink-900);background:var(--surface-sunken);line-height:1.45}
 .twc__time{flex-shrink:0;font-family:var(--font-num);font-size:12px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:.5px}
 .twc__panel{position:absolute;top:100%;left:8px;right:8px;padding:12px;background:var(--surface-card);border:2px solid var(--ink-900);box-shadow:4px 4px 0 var(--shadow-ink);display:flex;flex-direction:column;gap:9px;color:var(--ink-900)}

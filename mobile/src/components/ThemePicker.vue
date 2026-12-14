@@ -48,15 +48,11 @@ async function apply(id: ThemeId) {
         <view class="w" style="width:82%"><view class="tb"><i>监测 — CAM-01</i></view><view class="bd2"><view class="v"></view><view style="flex:1"><view class="ln"></view><view class="ln o"></view><view class="ln o"></view></view></view></view>
         <view class="w w2"><view class="tb"><i>今日鸟情</i></view><view class="bd2"><view style="flex:1"><view class="ln" style="margin-top:2px"></view><view class="ln o"></view></view></view></view>
       </view>
-      <!-- C 鸟情信号站 -->
-      <view v-else-if="t.id === 'signal'" class="qh-shot-c" style="height:100%">
-        <view class="tick"></view>
-        <view class="mast">
-          <view class="rail"></view>
-          <view class="plate"><b>3</b><i>鸟情密集</i></view>
-          <view class="lv"><i class="y"></i><i class="o"></i><i class="r"></i></view>
-        </view>
-        <view class="tags"><i class="hot">待处理 3</i><i>执行中 1</i><i>已处理</i></view>
+      <!-- 青禾生态仪器风缩略预览 -->
+      <view v-else-if="t.id === 'signal'" class="qh-shot-orch" style="height:100%">
+        <view class="oh-bar"><text class="oh-lv">1</text><text class="oh-t">青禾护果 · AI 识鸟值守</text><text class="oh-3d">3D</text></view>
+        <view class="oh-vf"><view class="oh-box" /><text class="oh-lbl">YOLOv8 珠颈斑鸠 93%</text></view>
+        <view class="oh-foot"><text class="oh-act">▲ 启动生态驱离</text><text class="oh-st">4 告警 · 6 完成</text></view>
       </view>
       <!-- D 像素果园 -->
       <view v-else class="qh-shot-d" style="height:100%">
@@ -80,3 +76,17 @@ async function apply(id: ThemeId) {
 
   <text class="qh-note">切换即时生效 · 仅改变外观,监测数据与设备配置不受影响 · 主题跟随账号保存</text>
 </template>
+
+<style scoped>
+.qh-shot-orch { background: #f2f5ee; padding: 8px; display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; }
+.oh-bar { background: #1b4332; color: #f2f7f4; padding: 5px 7px; display: flex; align-items: center; gap: 6px; border: 1.5px solid #163327; }
+.oh-lv { background: #e09f24; color: #0f291e; font-size: 11px; font-weight: 900; padding: 1px 5px; }
+.oh-t { font-size: 10px; font-weight: 800; flex: 1; }
+.oh-3d { border: 1px solid #c8e858; color: #c8e858; font-size: 8.5px; padding: 1px 4px; font-weight: 900; }
+.oh-vf { flex: 1; background: #12241b; border: 1.5px solid #163327; position: relative; display: flex; align-items: center; justify-content: center; }
+.oh-box { width: 42%; height: 64%; border: 1.5px solid #c8e858; }
+.oh-lbl { position: absolute; left: 4px; bottom: 3px; background: rgba(15,41,30,.9); color: #c8e858; font-size: 8px; font-weight: 800; padding: 1px 4px; }
+.oh-foot { display: flex; gap: 6px; }
+.oh-act { flex: 1.2; background: #1b4332; color: #c8e858; font-size: 9px; font-weight: 900; padding: 4px 6px; text-align: center; border: 1.5px solid #163327; }
+.oh-st { flex: 1; background: #fbfcf9; color: #163327; font-size: 8.5px; font-weight: 800; padding: 4px 6px; text-align: center; border: 1.5px solid #163327; }
+</style>

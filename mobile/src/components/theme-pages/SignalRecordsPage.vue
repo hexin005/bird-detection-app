@@ -147,7 +147,7 @@ function openRow(ref: string, at: number) {
 .tl-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:14px 16px 10px}
 .tl-title{display:flex;align-items:center;gap:8px}
 .tl-big{font-size:19px;font-weight:900;letter-spacing:3px;color:var(--ink-900)}
-.tl-tag{background:#f5c400;border:2px solid var(--ink-900);color:var(--ink-900);font-size:9px;font-weight:900;letter-spacing:2px;padding:3px 8px;box-shadow:2px 2px 0 var(--shadow-ink)}
+.tl-tag{background:#c8e858;border:2px solid #163327;color:#0f291e;font-size:9px;font-weight:900;letter-spacing:2px;padding:3px 8px;box-shadow:2px 2px 0 var(--shadow-ink)}
 /* 统计带 */
 .tl-strip{display:flex;border:2px solid var(--ink-900);background:var(--surface-card);margin:0 14px}
 .tl-strip>view{flex:1;text-align:center;padding:9px 0 8px;border-right:2px solid var(--ink-900);display:flex;flex-direction:column;gap:2px}
@@ -156,7 +156,7 @@ function openRow(ref: string, at: number) {
 .tl-strip .l{font-size:8.5px;letter-spacing:2px;color:var(--ink-400);font-weight:700}
 /* 日分隔 */
 .tl-day{display:flex;align-items:center;gap:8px;margin:16px 14px 10px}
-.tl-day .sq{width:14px;height:14px;background:#d3212c;border:2px solid var(--ink-900)}
+.tl-day .sq{width:14px;height:14px;background:#1b4332;border:2px solid #163327}
 .tl-day.grey .sq{background:var(--surface-card)}
 .tl-day .d{font-size:12px;font-weight:900;letter-spacing:2px;color:var(--ink-900);white-space:nowrap}
 .tl-day .ln{flex:1;height:2px;background:var(--ink-900)}
@@ -166,22 +166,22 @@ function openRow(ref: string, at: number) {
 .tl-list::before{content:'';position:absolute;left:8px;top:2px;bottom:2px;width:8px;
   background-image:repeating-linear-gradient(180deg,var(--surface-canvas) 0 10px,var(--ink-900) 10px 14px);border:2px solid var(--ink-900)}
 .tl-ev{position:relative;border:2px solid var(--ink-900);background:var(--surface-card);box-shadow:3px 3px 0 var(--shadow-ink);margin-bottom:10px;padding:9px 11px;cursor:pointer}
-.tl-ev::before{content:'';position:absolute;left:-24px;top:14px;width:10px;height:10px;background:#f5c400;border:2px solid var(--ink-900)}
+.tl-ev::before{content:'';position:absolute;left:-24px;top:14px;width:10px;height:10px;background:#c8e858;border:2px solid #163327}
 .tl-ev .r1{display:flex;align-items:center;gap:8px;min-width:0}
 .tl-ev .sp{font-size:13px;font-weight:900;color:var(--ink-900);overflow-wrap:anywhere;min-width:0}
-.tl-ev .x{font-size:10px;font-weight:900;background:var(--ink-900);color:#f5c400;padding:1px 6px;flex-shrink:0}
-.tl-ev .play{margin-left:auto;width:24px;height:24px;flex-shrink:0;background:var(--ink-900);color:#f5c400;display:flex;align-items:center;justify-content:center;font-size:10px;font-style:normal}
+.tl-ev .x{font-size:10px;font-weight:900;background:#1b4332;color:#c8e858;padding:1px 6px;flex-shrink:0}
+.tl-ev .play{margin-left:auto;width:24px;height:24px;flex-shrink:0;background:#1b4332;color:#c8e858;display:flex;align-items:center;justify-content:center;font-size:10px;font-style:normal}
 .tl-ev .msg{display:block;font-size:10.5px;color:var(--ink-700);margin-top:4px}
 .tl-ev .meta{display:flex;gap:8px;margin-top:5px;font-size:8.5px;color:var(--ink-400);flex-wrap:wrap}
 .tl-ev .conf{display:flex;align-items:center;gap:5px;margin-top:7px}
-.tl-ev .track{flex:1;height:8px;border:2px solid var(--ink-900);background:var(--surface-card)}
-.tl-ev .track i{display:block;height:100%;background:#f5c400}
+.tl-ev .track{flex:1;height:8px;border:2px solid #163327;background:var(--surface-card)}
+.tl-ev .track i{display:block;height:100%;background:#1b4332}
 .tl-ev .cv{font-size:9px;font-weight:700;color:var(--ink-900)}
 .tl-empty{padding:26px 0 6px;text-align:center}
 .tl-more{width:calc(100% - 28px);margin:2px 14px 6px}
 /* 底部档案入口 */
-.tl-librow{display:flex;align-items:center;justify-content:space-between;gap:8px;border:2px solid var(--ink-900);background:var(--ink-900);color:#f5c400;margin:14px 14px 8px;padding:11px 12px;font-size:12.5px;font-weight:900;letter-spacing:2px;cursor:pointer;box-shadow:3px 3px 0 var(--shadow-ink)}
-.tl-librow .sub{font-size:9px;color:#9a9a92;letter-spacing:1px;font-weight:700;white-space:nowrap}
+.tl-librow{display:flex;align-items:center;justify-content:space-between;gap:8px;border:2px solid #163327;background:#1b4332;color:#c8e858;margin:14px 14px 8px;padding:11px 12px;font-size:12.5px;font-weight:900;letter-spacing:2px;cursor:pointer;box-shadow:3px 3px 0 var(--shadow-ink)}
+.tl-librow .sub{font-size:9px;color:#b9d2c5;letter-spacing:1px;font-weight:700;white-space:nowrap}
 .tl-note{display:block;font-size:9px;color:var(--ink-400);text-align:center;margin:2px 14px 12px;line-height:1.7}
 /* 档案视图返回行 */
 .tl-backrow{display:flex;align-items:center;gap:8px;margin:12px 14px 2px}

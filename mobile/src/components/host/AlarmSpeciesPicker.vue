@@ -82,5 +82,5 @@ onMounted(() => { if (host.page === 'alarms') void load() })
 .species-filter__grid{display:flex;flex-wrap:wrap;gap:7px;padding:10px 0 2px}
 .species-filter__option{padding:7px 9px;text-align:left}
 .is-signal .species-filter__chip,.is-signal .species-filter__option{font-weight:900}
-.is-signal .species-filter__chip.is-on,.is-signal .species-filter__option.is-on{color:#f5c400}
+.is-signal .species-filter__chip.is-on,.is-signal .species-filter__option.is-on{background:#1b4332;color:#c8e858}
 </style>
