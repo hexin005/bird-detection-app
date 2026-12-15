@@ -1,4 +1,5 @@
-export type Alarm = { id: string; task_id: string; species: string; count: number; confidence: number; at: number; last_seen: number; hits: number; status: string; snapshot: string; video_time: number; frame_id: number; site: string }
+export type FeedbackReason = 'wrong_species' | 'outside_zone' | 'blurry' | 'non_bird'
+export type Alarm = { id: string; task_id: string; species: string; count: number; confidence: number; at: number; last_seen: number; hits: number; status: string; snapshot: string; video_time: number; frame_id: number; site: string; feedback_reason?: FeedbackReason | null }
 export type Command = { id: string; alarm_id: string | null; duration: number; scenario: string; status: string; at: number; started_at: number | null; ended_at: number | null; message: string; mode?: 'acoustic' | 'infrared' | 'both' }
 export type Event = { id: number; kind: string; ref_id: string; at: number; message: string }
 export type Frame = { key: string; frame_id: number; video_time: number; duration: number; at: number; count: number; inference_ms: number; detections: { species: string; class_name: string; confidence: number; bbox: number[] }[] }
@@ -6,6 +7,28 @@ export type Preferences = { scenario: 'normal' | 'offline' | 'timeout'; confiden
 export type AutoRule = { id: number; user_id: number; name: string; trigger: 'alarm_any' | 'alarm_burst'; mode: 'acoustic' | 'infrared' | 'both'; duration: number; cooldown_minutes: number; enabled: number; last_fired_at: number | null; created_at: number }
 export type Patrol = { user_id: number; enabled: number; start_minute: number; end_minute: number; interval_minutes: number; mode: 'acoustic' | 'infrared' | 'both'; duration: number; last_fired_at: number | null }
 export type Me = { username: string; display_name: string; email: string | null; avatar: string | null; theme: 'b1bit' | 'tower' | 'signal' | 'pixel' }
+export type RepelComparisonItem = {
+  command_id: string; alarm_id: string; task_id: string; species: string
+  mode: 'acoustic' | 'infrared' | 'both'; duration: number; at: number; video_time: number
+  window_seconds: number; before_count: number; after_count: number | null
+  delta: number | null; cleared: boolean | null; observable: boolean
+}
+export type RepelComparisonStats = {
+  total: number; observable_count: number; cleared_count: number
+  clear_rate: number | null; avg_before: number | null; avg_after: number | null
+  items: RepelComparisonItem[]
+}
+export type SpeciesThresholdAdvice = {
+  species: string; alarms: number; false_positives: number; fp_rate: number
+  avg_fp_confidence: number; top_reason: FeedbackReason; top_reason_label: string
+  suggested_threshold: number | null; advice: string
+}
+export type FeedbackStats = {
+  total: number
+  reasons: Record<FeedbackReason, number>
+  current_threshold: number
+  species_advice: SpeciesThresholdAdvice[]
+}
 export type Stats = {
   range_days: number
   dates: string[]
@@ -17,6 +40,8 @@ export type Stats = {
   hourly: number[]
   breakdown: { new: number; processing: number; handled: number; ignored: number }
   exec: { total: number; completed: number; failed: number; avg_start_seconds: number | null; avg_done_seconds: number | null; dual_share: number | null }
+  repel_comparison?: RepelComparisonStats
+  feedback?: FeedbackStats
 }
 export type LibrarySpecies = { species: string; first_seen: number; last_seen: number; peak_count: number }
 export type LibraryItem = { id: string; name: string; status: string; at: number; ended_at: number | null; message: string; duration: number; progress: number; result_ready: number; video_id: string; species: LibrarySpecies[] }

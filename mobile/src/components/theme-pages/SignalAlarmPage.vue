@@ -3,7 +3,7 @@
 // 去掉倾斜挂绳装饰，采用左侧色条分级卡片（高危果鸟红 / 三有偶发琥珀），
 // 突出真实抓拍图、同群鸟群事件归并、生态保护分级与四段闭环状态条。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useHost, names, shortTime } from '../host/hostContext'
+import { useHost, names, shortTime, feedbackReasonLabel } from '../host/hostContext'
 import AlarmSpeciesPicker from '../host/AlarmSpeciesPicker.vue'
 import OdometerNum from '../host/OdometerNum.vue'
 import { useOrchard } from '../../store'
@@ -67,6 +67,7 @@ async function load(append = false) {
   }
 }
 watch(() => host.alarmSpecies, () => { ++sequence; items.value = []; void load() })
+watch(() => host.feedbackVersion, () => { if (host.alarmSpecies) void load() })
 onMounted(() => { if (host.alarmSpecies) void load() })
 onBeforeUnmount(() => { ++sequence })
 
@@ -138,7 +139,8 @@ function activeOf(a: Alarm): string {
       </view>
       <view class="acts" @click.stop>
         <text class="main" @click.stop="host.quickRepel(g.head.id, g.items.slice(1).map(x => x.id))">{{ repelLabel(g.head.species, g.items.length) }}</text>
-        <text @click.stop="host.run(() => host.requestIgnoreMany(g.items.map(x => x.id)))">{{ g.items.length > 1 ? `整组忽略(${g.items.length})` : '忽略' }}</text>
+        <text class="fp" @click.stop="host.openFeedback(g.head)">误报</text>
+        <text @click.stop="host.run(() => host.requestIgnoreMany(g.items.map(x => x.id)))">{{ g.items.length > 1 ? `忽略(${g.items.length})` : '忽略' }}</text>
       </view>
     </view>
 
@@ -175,7 +177,7 @@ function activeOf(a: Alarm): string {
   <view v-for="a in history" :key="'h-' + a.id" class="alw-ticket" @click="host.openAlarm(a)">
     <image v-if="a.snapshot" class="alw-ticket__snap" :src="store.media('captures/' + a.snapshot)" mode="aspectFill" />
     <view class="mid">
-      <text class="t">{{ a.species }} ×{{ a.count }}</text>
+      <text class="t">{{ a.species }} ×{{ a.count }}<text v-if="a.feedback_reason" class="fp-tag"> · 误报({{ feedbackReasonLabel(a.feedback_reason) }})</text></text>
       <text class="m mono">{{ shortTime(a.at) }} · 置信 {{ Math.round(a.confidence * 100) }}%</text>
     </view>
     <text class="st" :class="{ dim: a.status === 'ignored' }">{{ names(a.status) }}</text>
@@ -245,9 +247,11 @@ function activeOf(a: Alarm): string {
 .loop text.done{color:#163327;background:var(--surface-card)}
 .loop text.cur{background:#c8e858;color:#0f291e;font-weight:900}
 
-.acts{display:flex;gap:8px}
-.acts text{flex:0.75;text-align:center;font-size:11px;font-weight:800;border:2px solid #163327;padding:8px 0;cursor:pointer;background:var(--surface-card);color:#163327}
+.acts{display:flex;gap:7px}
+.acts text{flex:0.55;text-align:center;font-size:11px;font-weight:800;border:2px solid #163327;padding:8px 0;cursor:pointer;background:var(--surface-card);color:#163327}
+.acts .fp{background:#e5eee8;color:#1b4332}
 .acts .main{flex:1.25;background:#1b4332;color:#c8e858;font-weight:900}
+.fp-tag{font-size:9.5px;color:#c93135;font-weight:800}
 
 /* 历史处置 */
 .alw-sec{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px}

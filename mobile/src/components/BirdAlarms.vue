@@ -69,6 +69,7 @@ function toggleDone() {
 
 watch(species, () => { items.value = []; allPending.value = []; doneItems.value = []; doneOpen.value = false; void load() })
 watch(() => store.state?.counts.pending, () => { void load() })
+watch(() => host.feedbackVersion, () => { void load(); if (doneOpen.value) void loadDone() })
 onMounted(() => { void load() })
 </script>
 <template>
@@ -110,7 +111,8 @@ onMounted(() => { void load() })
     </view>
     <view class="al-hero__actions">
       <view class="al-act al-act--main" @click="host.quickRepel(hero.id, heroGroup.items.slice(1).map(x => x.id))">▶ {{ heroGroup.items.length > 1 ? '整组驱离' : '驱离' }}</view>
-      <view class="al-act" @click="host.run(() => host.requestIgnoreMany(heroGroup.items.map(x => x.id)))">{{ heroGroup.items.length > 1 ? `整组忽略(${heroGroup.items.length})` : '忽略' }}</view>
+      <view class="al-act al-act--fp" @click="host.openFeedback(hero)">误报</view>
+      <view class="al-act" @click="host.run(() => host.requestIgnoreMany(heroGroup.items.map(x => x.id)))">{{ heroGroup.items.length > 1 ? `忽略(${heroGroup.items.length})` : '忽略' }}</view>
     </view>
   </view>
 
@@ -180,6 +182,7 @@ onMounted(() => { void load() })
 .al-hero__actions{display:flex;border-top:2px solid var(--ink-900)}
 .al-act{flex:1;display:flex;align-items:center;justify-content:center;padding:11px 0;font-size:14px;font-weight:800;letter-spacing:2px;color:var(--ink-900);background:var(--surface-card);cursor:pointer}
 .al-act--main{flex:1.4;background:var(--ink-900);color:var(--surface-card);border-right:2px solid var(--ink-900)}
+.al-act--fp{flex:0.75;background:var(--surface-sunken);border-right:2px solid var(--ink-900)}
 /* 更早待处理紧凑行 */
 .al-sectionlabel{display:block;font-size:11px;font-weight:800;letter-spacing:2px;color:var(--ink-400);margin:14px 16px 6px}
 .al-row{display:flex;align-items:center;gap:9px;padding:7px 11px;margin:0 14px 8px}

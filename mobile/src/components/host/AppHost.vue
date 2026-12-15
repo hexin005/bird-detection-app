@@ -2,10 +2,10 @@
 // AppHost:稳定业务宿主。持有跨主题状态与统一语义动作,provide 给主题布局/页面;
 // 主题切换只替换布局组件,本组件不卸载 → 页面位置/上传/指令/弹窗规则可控。
 import { computed, onMounted, provide, ref, watch } from 'vue'
-import { createHost, hostKey, time, names, clock, alarmClass, notify, modeCn } from './hostContext'
+import { createHost, hostKey, time, names, clock, alarmClass, notify, modeCn, FEEDBACK_REASONS, feedbackReasonLabel } from './hostContext'
 import { useWorkspace } from './useWorkspace'
 import { useOrchard } from '../../store'
-import type { Preferences } from '../../types'
+import type { FeedbackReason, Preferences } from '../../types'
 import type { ThemeId } from '../../theme'
 import BLayout from './layouts/BLayout.vue'
 import TowerLayout from './layouts/TowerLayout.vue'
@@ -25,6 +25,14 @@ provide(hostKey, host)
 
 const meHomeRef = ref<{ load: () => Promise<void> } | null>(null)
 const analyticsRef = ref<{ load: () => Promise<void> } | null>(null)
+const feedbackReason = ref<FeedbackReason>('wrong_species')
+const feedbackNote = ref('')
+watch(() => host.modal, m => {
+  if (m === 'mFeedback') {
+    feedbackReason.value = (host.feedbackTarget?.feedback_reason as FeedbackReason) || 'wrong_species'
+    feedbackNote.value = ''
+  }
+})
 
 defineExpose({ host })
 
@@ -205,7 +213,47 @@ function updatePreference(key: 'confidence' | 'consecutive' | 'cooldown', value:
         <button class="qh-btn qh-btn--half qh-btn--ghost-danger" :disabled="host.store.busy" @click="host.alarm!.status === 'new' ? host.run(async() => { await host.store.mutate('/alarms/' + host.alarm!.id + '/ignore'); host.modal = '' }) : host.replayAlarm(host.alarm!)">{{ host.alarm!.status === 'new' ? '忽略' : '回看视频' }}</button>
         <button class="qh-btn qh-btn--half qh-btn--primary" :disabled="host.store.busy" @click="host.alarm!.status === 'new' ? host.handle() : host.modal = ''">{{ host.alarm!.status === 'new' ? '确认驱离' : '关闭' }}</button>
       </view>
-      <button class="qh-btn qh-btn--secondary as-ask-btn" @click="host.askAIAbout(host.alarm!)">问 AI 怎么处理</button>
+      <view class="qh-btnrow" style="margin-top:8px">
+        <button class="qh-btn qh-btn--half qh-btn--secondary as-ask-btn" style="margin-top:0" @click="host.askAIAbout(host.alarm!)">问 AI 怎么处理</button>
+        <button class="qh-btn qh-btn--half qh-btn--secondary fp-mark-btn" @click="host.openFeedback(host.alarm!)">
+          {{ host.alarm!.feedback_reason ? '已标误报 · ' + feedbackReasonLabel(host.alarm!.feedback_reason) : '标记误报' }}
+        </button>
+      </view>
+    </view>
+  </view>
+
+  <!-- ======================= 弹窗:标记误报反馈 ======================= -->
+  <view v-if="host.modal === 'mFeedback' && host.feedbackTarget" class="qh-mask qh-mask--bottom is-open" @click.self="host.modal = ''">
+    <view class="qh-sheet">
+      <view class="qh-sheet__grab"/>
+      <view class="qh-sheet__titlerow">
+        <text class="qh-sheet__title">标记误报 · 校准阈值</text>
+        <button class="qh-iconbtn--sm" aria-label="关闭误报反馈" @click="host.modal = ''">×</button>
+      </view>
+      <text class="fp-sub mono">
+        {{ host.feedbackTarget!.species }} ×{{ host.feedbackTarget!.count }} · 置信 {{ Math.round(host.feedbackTarget!.confidence * 100) }}% · 录像 {{ host.feedbackTarget!.video_time.toFixed(1) }}s
+      </text>
+      <view class="fp-grid">
+        <view
+          v-for="item in FEEDBACK_REASONS"
+          :key="item.id"
+          class="fp-opt"
+          :class="{ 'is-on': feedbackReason === item.id }"
+          @click="feedbackReason = item.id"
+        >
+          <text class="fp-opt__t">{{ item.label }}</text>
+          <text class="fp-opt__d">{{ item.desc }}</text>
+        </view>
+      </view>
+      <view class="qh-input" style="min-height:38px">
+        <input v-model="feedbackNote" type="text" placeholder="补充说明（选填，例如：树叶晃动反光）" maxlength="120" />
+      </view>
+      <button
+        class="qh-btn qh-btn--primary"
+        :disabled="host.store.busy"
+        @click="host.run(() => host.submitFeedback(feedbackReason, feedbackNote))"
+      >{{ host.store.busy ? '正在提交…' : (host.feedbackTarget!.status === 'new' ? '提交误报反馈并忽略' : '保存误报反馈') }}</button>
+      <text class="qh-svcinfo">误报记录将按物种聚合在「数据分析 → 误报反馈与阈值建议」，辅助优化识别阈值</text>
     </view>
   </view>
 
@@ -376,5 +424,43 @@ function updatePreference(key: 'confidence' | 'consecutive' | 'cooldown', value:
   font-size: 10px;
   font-weight: 800;
   color: var(--ink-700);
+}
+/* 误报反馈弹窗 */
+.fp-mark-btn {
+  border: 2px solid var(--ink-900);
+  color: var(--ink-900);
+  background: var(--surface-sunken);
+  font-size: 12px;
+}
+.fp-sub {
+  font-size: 10.5px;
+  color: var(--ink-500);
+}
+.fp-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.fp-opt {
+  border: 2px solid var(--ink-900);
+  background: var(--surface-card);
+  padding: 8px 9px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.fp-opt.is-on {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.fp-opt__t {
+  font-size: 12px;
+  font-weight: 900;
+}
+.fp-opt__d {
+  font-size: 9.5px;
+  opacity: 0.85;
+  line-height: 1.35;
 }
 </style>

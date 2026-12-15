@@ -1,4 +1,5 @@
 import json
+import math
 import re
 import secrets
 import unicodedata
@@ -28,6 +29,13 @@ def display_username(email):
 
 
 class Store:
+    FEEDBACK_REASONS = {
+        'wrong_species': '认错鸟种',
+        'outside_zone': '不在挂果区',
+        'blurry': '画质模糊/阴影误判',
+        'non_bird': '非鸟类目标',
+    }
+
     def __init__(self, settings):
         self.lock = threading.RLock()
         settings.data_dir.mkdir(parents=True, exist_ok=True)
@@ -114,6 +122,13 @@ class Store:
           domestic_protection TEXT, iucn_status TEXT, level TEXT,
           desc TEXT, harm TEXT, traits TEXT, voice TEXT, diet TEXT, ecology TEXT,
           hours TEXT, advice TEXT, sort INTEGER NOT NULL DEFAULT 0)''')
+        # 误报反馈闭环:人工标记告警误报原因,驱动按物种阈值建议
+        self.db.execute('''CREATE TABLE IF NOT EXISTS alarm_feedback (
+          alarm_id TEXT PRIMARY KEY REFERENCES alarms(id),
+          user_id INTEGER,
+          reason TEXT NOT NULL,
+          note TEXT,
+          created_at REAL NOT NULL)''')
         self.db.commit()
         with self.tx() as db:
             if not db.execute('SELECT 1 FROM users').fetchone():
@@ -282,6 +297,31 @@ class Store:
             if result.rowcount != 1:
                 raise Conflict('告警已被处理或不存在，请刷新')
             self.event(db, 'ignored', alarm_id, '人工忽略本次告警', user_id=user_id or (rows[0]['user_id'] if rows else None))
+
+    def mark_feedback(self, alarm_id, reason, note='', user_id=None, ignore_alarm=True):
+        """人工标记告警误报原因(闭环反馈):写入 alarm_feedback,待处理告警可同步忽略。"""
+        if reason not in self.FEEDBACK_REASONS:
+            raise Conflict('不支持的误报原因')
+        with self.tx() as db:
+            row = db.execute('SELECT * FROM alarms WHERE id=?', (alarm_id,)).fetchone()
+            if not row or (user_id is not None and row['user_id'] is not None and row['user_id'] != user_id):
+                raise Conflict('告警不存在或无权操作')
+            owner = user_id if user_id is not None else row['user_id']
+            now = time.time()
+            db.execute(
+                '''INSERT INTO alarm_feedback(alarm_id, user_id, reason, note, created_at) VALUES (?,?,?,?,?)
+                   ON CONFLICT(alarm_id) DO UPDATE SET reason=excluded.reason, note=excluded.note, created_at=excluded.created_at''',
+                (alarm_id, owner, reason, (note or '')[:200], now),
+            )
+            did_ignore = False
+            label = self.FEEDBACK_REASONS[reason]
+            if ignore_alarm and row['status'] == 'new':
+                db.execute("UPDATE alarms SET status='ignored' WHERE id=? AND status='new'", (alarm_id,))
+                did_ignore = True
+                self.event(db, 'ignored', alarm_id, f'人工标记误报（{label}）并忽略', user_id=owner)
+            else:
+                self.event(db, 'feedback', alarm_id, f'人工标记误报（{label}）', user_id=owner)
+            return {'alarm_id': alarm_id, 'reason': reason, 'reason_label': label, 'note': (note or '')[:200], 'ignored': did_ignore}
 
     def start_command(self, request_id, alarm_id, duration, user_id, mode='both', automatic=False):
         if duration not in (3, 5, 8):
@@ -478,8 +518,12 @@ class Store:
         """按账号作用域的快照;user_id=None 时为全库视图(仅测试/内部使用)。"""
         with self.lock:
             w, args = ('WHERE user_id=?', (user_id,)) if user_id is not None else ('', ())
+            wa = 'WHERE a.user_id=?' if user_id is not None else ''
             aw, aargs = ('AND user_id=?', (user_id,)) if user_id is not None else ('', ())
-            alarms = self.rows(f'SELECT * FROM alarms {w} ORDER BY at DESC LIMIT 100', args)
+            alarms = self.rows(
+                f'SELECT a.*, f.reason AS feedback_reason FROM alarms a LEFT JOIN alarm_feedback f ON f.alarm_id=a.id {wa} ORDER BY a.at DESC LIMIT 100',
+                args,
+            )
             commands = self.rows(f'SELECT * FROM commands {w} ORDER BY at DESC LIMIT 100', args)
             events = self.rows(f'SELECT * FROM events {w} ORDER BY id DESC LIMIT 100', args)
             counts = self.rows(f"SELECT COUNT(*) total,SUM(status='new') pending FROM alarms {w}", args)[0]
@@ -572,7 +616,129 @@ class Store:
                 'breakdown': breakdown,
                 'exec': {'total': total, 'completed': completed, 'failed': failed,
                          'avg_start_seconds': avg_start, 'avg_done_seconds': avg_done,
-                         'dual_share': round(dual / completed, 2) if completed else None}}
+                         'dual_share': round(dual / completed, 2) if completed else None},
+                'repel_comparison': self._repel_comparison(start, user_id),
+                'feedback': self._feedback_stats(start, user_id)}
+
+    def _repel_comparison(self, start, user_id=None):
+        """驱离前后画面鸟数对照(口径=同段录像驱离后至多 30 秒内的 YOLOv8 实际检测帧):
+        仅客观反映后续录像窗口内的画面鸟数变化,不推论真实硬件物理驱离效果。"""
+        cw = 'AND c.user_id=?' if user_id is not None else ''
+        args = (start, user_id) if user_id is not None else (start,)
+        rows = self.rows(f'''
+            SELECT c.id AS command_id, c.alarm_id, c.mode, c.duration, c.at,
+                   a.task_id, a.species, a.count AS before_count, a.video_time,
+                   t.duration AS task_duration, v.duration AS video_duration
+            FROM commands c
+            JOIN alarms a ON a.id=c.alarm_id
+            LEFT JOIN tasks t ON t.id=a.task_id
+            LEFT JOIN videos v ON v.id=t.video_id
+            WHERE c.status='completed' AND c.alarm_id IS NOT NULL AND c.at>=? {cw}
+            ORDER BY c.at DESC LIMIT 8
+        ''', args)
+        items = []
+        for r in rows:
+            task_id = r['task_id']
+            before_count = int(r['before_count'] or 0)
+            after_start = float(r['video_time'] or 0.0) + float(r['duration'] or 0.0)
+            after_end = after_start + 30.0
+            dur = float(r['task_duration'] or r['video_duration'] or 0.0)
+            if dur <= 0 and task_id:
+                max_row = self.rows('SELECT MAX(video_time) AS mt FROM samples WHERE task_id=?', (task_id,))
+                dur = float(max_row[0]['mt'] or 0.0) if max_row else 0.0
+            window_s = round(max(0.0, min(30.0, dur - after_start)), 1) if dur > 0 else 0.0
+            observable = bool(task_id and window_s >= 2.0)
+            if observable:
+                peak_rows = self.rows(
+                    '''SELECT MAX(frame_total) AS peak FROM (
+                         SELECT frame_id, SUM(count) AS frame_total
+                         FROM samples WHERE task_id=? AND video_time>? AND video_time<=?
+                         GROUP BY frame_id
+                       )''',
+                    (task_id, after_start, after_end),
+                )
+                after_count = int((peak_rows[0]['peak'] or 0) if peak_rows else 0)
+                cleared = after_count == 0
+                delta = after_count - before_count
+            else:
+                after_count, cleared, delta = None, None, None
+            items.append({
+                'command_id': r['command_id'], 'alarm_id': r['alarm_id'], 'task_id': task_id,
+                'species': r['species'], 'mode': r['mode'] or 'both', 'duration': int(r['duration'] or 0),
+                'at': r['at'], 'video_time': round(float(r['video_time'] or 0.0), 1),
+                'window_seconds': window_s, 'before_count': before_count, 'after_count': after_count,
+                'delta': delta, 'cleared': cleared, 'observable': observable,
+            })
+        obs = [x for x in items if x['observable']]
+        obs_n = len(obs)
+        cleared_n = sum(1 for x in obs if x['cleared'])
+        return {
+            'total': len(items),
+            'observable_count': obs_n,
+            'cleared_count': cleared_n,
+            'clear_rate': round(cleared_n / obs_n, 2) if obs_n else None,
+            'avg_before': round(sum(x['before_count'] for x in obs) / obs_n, 1) if obs_n else None,
+            'avg_after': round(sum(x['after_count'] for x in obs) / obs_n, 1) if obs_n else None,
+            'items': items,
+        }
+
+    def _feedback_stats(self, start, user_id=None):
+        """误报反馈汇总与按物种置信度阈值调整建议(人机协同闭环)。"""
+        cur_conf = round(float(self.config().get('confidence', 0.35)), 2)
+        aw = 'AND a.user_id=?' if user_id is not None else ''
+        args = (start, user_id) if user_id is not None else (start,)
+        reason_counts = {k: 0 for k in self.FEEDBACK_REASONS}
+        fp_rows = self.rows(f'''
+            SELECT a.species, a.confidence, f.reason
+            FROM alarm_feedback f
+            JOIN alarms a ON a.id=f.alarm_id
+            WHERE a.at>=? {aw}
+        ''', args)
+        by_species = {}
+        for r in fp_rows:
+            if r['reason'] in reason_counts:
+                reason_counts[r['reason']] += 1
+            bucket = by_species.setdefault(r['species'], {'confs': [], 'reasons': {}})
+            bucket['confs'].append(float(r['confidence'] or 0.0))
+            bucket['reasons'][r['reason']] = bucket['reasons'].get(r['reason'], 0) + 1
+        totals_rows = self.rows(f'SELECT a.species, COUNT(*) AS n FROM alarms a WHERE a.at>=? {aw} GROUP BY a.species', args)
+        totals = {r['species']: int(r['n']) for r in totals_rows}
+        advice_list = []
+        for sp, info in by_species.items():
+            fp_n = len(info['confs'])
+            total_n = max(fp_n, totals.get(sp, fp_n))
+            fp_rate = round(fp_n / total_n, 2)
+            avg_fp_conf = round(sum(info['confs']) / fp_n, 2)
+            top_reason = max(info['reasons'].items(), key=lambda kv: (kv[1], kv[0]))[0]
+            top_label = self.FEEDBACK_REASONS.get(top_reason, top_reason)
+            suggested = None
+            if fp_rate >= 0.25 or fp_n >= 2:
+                # 向上取整至 0.05 档位(对齐前端设置滑块步长;先 round 消除浮点尾差),不低于当前阈值+0.05,上限 0.90
+                snapped = round(math.ceil(round((avg_fp_conf + 0.05) * 20, 6)) / 20, 2)
+                candidate = min(0.90, max(round(cur_conf + 0.05, 2), snapped))
+                if candidate > cur_conf:
+                    suggested = candidate
+            pct = int(round(fp_rate * 100))
+            if top_reason == 'outside_zone':
+                tip = f'误报率 {pct}%（{fp_n}/{total_n}），主因「{top_label}」· 建议开启「圈选挂果区」过滤区外目标'
+                if suggested:
+                    tip += f'，或将置信度阈值调高至 {suggested:.2f}'
+            elif suggested:
+                tip = f'误报率 {pct}%（{fp_n}/{total_n}），主因「{top_label}」· 建议将置信度阈值调高至 {suggested:.2f}'
+            else:
+                tip = f'误报率 {pct}%（{fp_n}/{total_n}），主因「{top_label}」· 当前阈值 {cur_conf:.2f} 已处高位，建议结合画面光线与机位复核'
+            advice_list.append({
+                'species': sp, 'alarms': total_n, 'false_positives': fp_n, 'fp_rate': fp_rate,
+                'avg_fp_confidence': avg_fp_conf, 'top_reason': top_reason, 'top_reason_label': top_label,
+                'suggested_threshold': suggested, 'advice': tip,
+            })
+        advice_list.sort(key=lambda x: (-x['false_positives'], -x['fp_rate'], x['species']))
+        return {
+            'total': len(fp_rows),
+            'reasons': reason_counts,
+            'current_threshold': cur_conf,
+            'species_advice': advice_list,
+        }
 
     def knowledge_rows(self):
         """知识库原始行(不含本园统计);统计由路由层合并现有聚合,保证口径一致。"""

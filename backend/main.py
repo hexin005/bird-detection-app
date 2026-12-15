@@ -67,6 +67,12 @@ class StartVideo(BaseModel):
     fruit_zone: Optional[tuple[float, float, float, float]] = None
 
 
+class AlarmFeedback(BaseModel):
+    reason: Literal['wrong_species', 'outside_zone', 'blurry', 'non_bird']
+    note: str = Field(default='', max_length=200)
+    ignore_alarm: bool = True
+
+
 class RuleIn(BaseModel):
     name: str = Field(min_length=1, max_length=30)
     trigger: Literal['alarm_any', 'alarm_burst']
@@ -497,7 +503,9 @@ def create_app(settings=None):
 
     @app.get('/api/detail/{kind}/{record_id}')
     def detail(kind: Literal['alarms', 'commands'], record_id: str, user=Depends(auth)):
-        rows = store.rows(f'SELECT * FROM {kind} WHERE id=?', (record_id,))
+        sql = ('SELECT a.*, f.reason AS feedback_reason FROM alarms a LEFT JOIN alarm_feedback f ON f.alarm_id=a.id WHERE a.id=?'
+               if kind == 'alarms' else 'SELECT * FROM commands WHERE id=?')
+        rows = store.rows(sql, (record_id,))
         if not rows or (rows[0]['user_id'] is not None and rows[0]['user_id'] != user[1]):
             raise HTTPException(404, '记录不存在')
         return rows[0]
@@ -714,15 +722,18 @@ def create_app(settings=None):
 
     @app.get('/api/alarm-list')
     def alarm_list(species: Optional[str] = None, pending: bool = False, before: Optional[float] = None, user=Depends(auth)):
-        clauses, values = ['user_id=?'], [user[1]]
+        clauses, values = ['a.user_id=?'], [user[1]]
         if species:
-            clauses.append('species=?'); values.append(species)
+            clauses.append('a.species=?'); values.append(species)
         if pending:
-            clauses.append("status='new'")
+            clauses.append("a.status='new'")
         if before is not None:
-            clauses.append('at<?'); values.append(before)
+            clauses.append('a.at<?'); values.append(before)
         condition = ' WHERE ' + ' AND '.join(clauses)
-        return {'items': store.rows('SELECT * FROM alarms' + condition + ' ORDER BY at DESC LIMIT 100', tuple(values))}
+        return {'items': store.rows(
+            'SELECT a.*, f.reason AS feedback_reason FROM alarms a LEFT JOIN alarm_feedback f ON f.alarm_id=a.id' + condition + ' ORDER BY a.at DESC LIMIT 100',
+            tuple(values),
+        )}
 
     @app.get('/api/media/{task_id}/{name}')
     def video_media(task_id: str, name: str, ticket: str, download: bool = False, sid: str = Depends(media_auth)):
@@ -772,6 +783,10 @@ def create_app(settings=None):
     def ignore(alarm_id: str, user=Depends(auth)):
         store.ignore(alarm_id, user[1])
         return {'ok': True}
+
+    @app.post('/api/alarms/{alarm_id}/feedback')
+    def alarm_feedback(alarm_id: str, body: AlarmFeedback, user=Depends(auth)):
+        return store.mark_feedback(alarm_id, body.reason, body.note.strip(), user[1], body.ignore_alarm)
 
     @app.post('/api/commands')
     def command(body: Command, user=Depends(auth)):

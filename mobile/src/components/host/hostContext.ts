@@ -1,8 +1,8 @@
 // AppHost 上下文:跨主题共享的业务状态与统一语义动作。
 // 所有主题布局/页面只通过 inject(hostKey) 发语义调用,不各自持有业务状态。
 import { computed, reactive, ref } from 'vue'
-import { useOrchard } from '../../store'
-import type { Alarm, AutoRule, Command, Event, LibrarySummary, Patrol, Preferences, SpeciesKnowledge } from '../../types'
+import { ApiError, useOrchard } from '../../store'
+import type { Alarm, AutoRule, Command, Event, FeedbackReason, LibrarySummary, Patrol, Preferences, SpeciesKnowledge } from '../../types'
 import { askAssistant, assistantState, resetAssistant, stopAssistant } from '../../data/assistantStore'
 import { applyTheme, startupTheme, type ThemeId } from '../../theme'
 import { adviseRepel } from '../../utils/repelAdvisor'
@@ -35,6 +35,14 @@ export const modeMeta: Record<RepelMode, { name: string; device: string; code: s
 }
 export const modeCn: Record<RepelMode, string> = { acoustic: '声波', infrared: '红外', both: '双模' }
 export const triggerCn: Record<string, string> = { alarm_any: '告警出现', alarm_burst: '10 分钟内 ≥3 报' }
+export const FEEDBACK_REASONS: { id: FeedbackReason; label: string; desc: string }[] = [
+  { id: 'wrong_species', label: '认错鸟种', desc: '实际为其他鸟种或益鸟' },
+  { id: 'outside_zone', label: '不在挂果区', desc: '仅路过画面边缘，未靠近果实' },
+  { id: 'blurry', label: '画质模糊/阴影', desc: '逆光、枝叶遮挡或抖动误判' },
+  { id: 'non_bird', label: '非鸟类目标', desc: '落叶、光斑或飞虫被误认' },
+]
+export const feedbackReasonLabel = (reason?: string | null) =>
+  FEEDBACK_REASONS.find(item => item.id === reason)?.label || ''
 
 /** 检测完成却无告警的可读原因(后端 alarm_diag),供汇总卡友好提示 */
 export function alarmDiagText(diag?: { reason: string; max_confidence: number; threshold: number; longest_streak: number; required: number } | null): string {
@@ -62,6 +70,9 @@ export function createHost() {
   const selectedAlarm = ref<string | null>(null)
   /** 合并鸟群事件下附带的同组告警 ID:主告警提交驱离成功后一并归并清理,避免同群重复告警残留 */
   const selectedExtraAlarms = ref<string[]>([])
+  /** 误报反馈弹窗绑定的告警对象与变更计数（供筛选列表刷新） */
+  const feedbackTarget = ref<Alarm | null>(null)
+  const feedbackVersion = ref(0)
   const mode = ref<RepelMode>('both')
   const duration = ref(5)
   const recordMode = ref('videos'), archiveTask = ref(''), archiveTime = ref(0), archiveNonce = ref(0)
@@ -180,12 +191,38 @@ export function createHost() {
     uni.pageScrollTo({ scrollTop: 0, duration: 0 })
   }
   function openAlarm(a: Alarm) { fetchedAlarm.value = a; detailId.value = a.id; modal.value = 'mAlarm' }
-  function replayAlarm(a: Alarm) {
-    modal.value = ''; recordMode.value = 'videos'
-    // 回放深链定位具体档案:清掉单日筛选,保证目标档案可见
-    recordDate.value = ''
-    archiveTask.value = a.task_id; archiveTime.value = a.video_time
+  function openFeedback(a: Alarm) { feedbackTarget.value = a; modal.value = 'mFeedback' }
+  async function submitFeedback(reason: FeedbackReason, note = '') {
+    const target = feedbackTarget.value
+    if (!target) return
+    try {
+      await store.mutate('/alarms/' + target.id + '/feedback', 'POST', { reason, note: note.trim(), ignore_alarm: true })
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 405) {
+        throw new Error('当前后端服务版本较旧，尚未加载误报接口，请重启后端服务后重试')
+      }
+      throw e
+    }
+    if (fetchedAlarm.value?.id === target.id) fetchedAlarm.value = { ...fetchedAlarm.value, feedback_reason: reason }
+    feedbackVersion.value++
+    modal.value = ''
+    feedbackTarget.value = null
+    notify('已记录误报反馈，统计页已更新阈值建议')
+  }
+  async function applySuggestedThreshold(threshold: number) {
+    const cur = s.value?.settings || preferences
+    const next = { ...cur, confidence: Number(Math.min(0.95, Math.max(0.1, threshold)).toFixed(2)) }
+    await store.mutate('/settings', 'PUT', next)
+    Object.assign(preferences, next)
+    notify(`置信度阈值已更新为 ${next.confidence.toFixed(2)}`)
+  }
+  function replayTaskTime(taskId: string, videoTime: number) {
+    modal.value = ''; recordMode.value = 'videos'; recordDate.value = ''
+    archiveTask.value = taskId; archiveTime.value = videoTime
     archiveNonce.value++; nav('records')
+  }
+  function replayAlarm(a: Alarm) {
+    replayTaskTime(a.task_id, a.video_time)
   }
   function settings() { if (s.value) Object.assign(preferences, s.value.settings); modal.value = 'mSet' }
   function openScene(taskId?: unknown) {
@@ -356,7 +393,9 @@ export function createHost() {
   }
   /** 未提交的确认弹窗在切主题时关闭并清理关联(切主题规则表) */
   function resetTransient() {
-    if (modal.value === 'mConfirm') { modal.value = ''; selectedAlarm.value = null; selectedExtraAlarms.value = [] }
+    if (modal.value === 'mConfirm' || modal.value === 'mFeedback') {
+      modal.value = ''; selectedAlarm.value = null; selectedExtraAlarms.value = []; feedbackTarget.value = null
+    }
   }
   /** 切主题:ref + DOM 同步应用(全局缓存写在 applyTheme 内;账号权威偏好存服务端) */
   function setTheme(id: ThemeId) {
@@ -365,7 +404,7 @@ export function createHost() {
   }
   /** 登录/登出时的会话级清理 */
   function onTokenChange(token: string | undefined) {
-    modal.value = ''; older.value = []; selectedAlarm.value = null; selectedExtraAlarms.value = []
+    modal.value = ''; older.value = []; selectedAlarm.value = null; selectedExtraAlarms.value = []; feedbackTarget.value = null
     historyEnd.value = false; detectionEnd.value = false
     fetchedAlarm.value = fetchedCommand.value = null
     assistantOpen.value = false
@@ -375,12 +414,12 @@ export function createHost() {
   }
 
   const host = reactive({
-    store, s, page, modal, selectedAlarm, selectedExtraAlarms, mode, duration, detailId,
+    store, s, page, modal, selectedAlarm, selectedExtraAlarms, feedbackTarget, feedbackVersion, mode, duration, detailId,
     recordMode, archiveTask, archiveTime, archiveNonce, recordFilter,
     preferences, older, historyEnd, fetchedAlarm, fetchedCommand, theme,
     alarm, selectedAlarmRow, confirmAdvice, detailAdvice, command, pending, events, groupedEvents, remaining, offline, activeMode, tickerText, todayAlarms,
     rules, patrol, recordsSummary, alarmSpecies, guideSpecies, recordDate, assistantOpen, assistantMax,
-    run, nav, openAlarm, replayAlarm, settings, openScene, handle, execute, notify, requestIgnore, requestIgnoreMany, viewSpeciesAlarms, viewSpeciesGuide,
+    run, nav, openAlarm, openFeedback, submitFeedback, applySuggestedThreshold, replayAlarm, replayTaskTime, settings, openScene, handle, execute, notify, requestIgnore, requestIgnoreMany, viewSpeciesAlarms, viewSpeciesGuide,
     quickRepel, loadAutomation, saveRule, removeRule, savePatrol, askAIAbout, applyAdvice, loadKnowledge, applyGentleMode, applyHabituationRotation,
     inspectEvent, loadHistory, loadDetectionHistory, detectionEnd, refreshToday, loadRecordsSummary, resetTransient, setTheme, onTokenChange,
   })

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useOrchard } from '../store'
-import { useHost } from './host/hostContext'
+import { useHost, modeCn, FEEDBACK_REASONS } from './host/hostContext'
 import OdometerNum from './host/OdometerNum.vue'
 import SpeciesDetailSheet from './host/SpeciesDetailSheet.vue'
 import { SPECIES_GUIDE } from '../data/speciesGuide'
@@ -78,6 +78,17 @@ function onDetailImageError(s: SpeciesKnowledge) {
 function onDetailViewAlarms(s: SpeciesKnowledge) {
   detailName.value = ''
   host.viewSpeciesAlarms(s.name)
+}
+const applyingThreshold = ref(false)
+async function applyThreshold(value: number) {
+  if (applyingThreshold.value) return
+  applyingThreshold.value = true
+  try {
+    await host.run(() => host.applySuggestedThreshold(value))
+    await load()
+  } finally {
+    applyingThreshold.value = false
+  }
 }
 const displayNumbers = ref({ sessions: 0, birds: 0, alarms: 0, rate: 0 })
 let animationTimer: ReturnType<typeof setTimeout> | undefined
@@ -496,6 +507,75 @@ function onPieBg() { selectedSlice.value = null }
             <text class="cap">没有执行时，读数仅展示原始统计，不推断驱离效果。</text>
           </view>
         </view>
+
+        <!-- 驱离前后鸟数对照 · 后续 30s 实测帧 -->
+        <view class="sgb-win">
+          <view class="tbar"><i class="sq"/><text class="t">驱离前后对照 · 后续 30s</text><text class="sub">YOLOv8 实测帧</text></view>
+          <view class="bd">
+            <template v-if="stats.repel_comparison && stats.repel_comparison.items.length">
+              <view class="cmp-strip">
+                <view class="cmp-kpi">
+                  <text class="n mono">{{ stats.repel_comparison.observable_count ? `${stats.repel_comparison.avg_before} → ${stats.repel_comparison.avg_after}` : '—' }}</text>
+                  <text class="k">平均鸟数（只）</text>
+                </view>
+                <view class="cmp-kpi">
+                  <text class="n mono">{{ stats.repel_comparison.clear_rate == null ? '—' : Math.round(stats.repel_comparison.clear_rate * 100) + '%' }}</text>
+                  <text class="k">后续窗口清空</text>
+                </view>
+                <view class="cmp-kpi">
+                  <text class="n mono">{{ stats.repel_comparison.observable_count }}/{{ stats.repel_comparison.total }}</text>
+                  <text class="k">可对照场次</text>
+                </view>
+              </view>
+              <view class="cmp-list">
+                <view v-for="item in stats.repel_comparison.items" :key="item.command_id" class="cmp-row" @click="item.task_id && host.replayTaskTime(item.task_id, item.video_time)">
+                  <view class="cmp-l">
+                    <text class="cmp-sp">{{ item.species }} <text class="cmp-mode mono">{{ modeCn[item.mode] }}·{{ item.duration }}s</text></text>
+                    <text class="cmp-meta mono">录像 {{ item.video_time }}s 起{{ item.observable ? ` · 后续 ${item.window_seconds}s 窗口` : '' }}</text>
+                  </view>
+                  <view class="cmp-r">
+                    <template v-if="item.observable">
+                      <text class="cmp-val mono">{{ item.before_count }}只 → {{ item.after_count }}只</text>
+                      <text class="cmp-tag" :class="{ ok: item.cleared }">{{ item.cleared ? '画面清空' : `余 ${item.after_count} 只` }}</text>
+                    </template>
+                    <text v-else class="cmp-na">片尾不足2s</text>
+                  </view>
+                </view>
+              </view>
+            </template>
+            <text v-else class="cap empty">完成任意一次关联告警的驱离后，系统将自动统计同段录像后续 30 秒内的画面鸟数变化。</text>
+            <text class="cap">口径：取自同段录像驱离后至多 30 秒的 YOLOv8 实际检测帧，仅反映画面中鸟数变化，不代表真实硬件物理驱离效果 · 点击条目可回看对应片段。</text>
+          </view>
+        </view>
+
+        <!-- 误报反馈闭环 · 按物种阈值建议 -->
+        <view class="sgb-win">
+          <view class="tbar"><i class="sq"/><text class="t">误报反馈闭环 · 阈值建议</text><text class="sub mono">当前阈值 {{ (stats.feedback?.current_threshold ?? host.preferences.confidence).toFixed(2) }}</text></view>
+          <view class="bd">
+            <template v-if="stats.feedback && stats.feedback.total > 0">
+              <view class="fp-chips">
+                <text v-for="r in FEEDBACK_REASONS" :key="r.id" class="fp-chip mono">{{ r.label }} {{ stats.feedback.reasons[r.id] || 0 }}</text>
+              </view>
+              <view class="fp-list">
+                <view v-for="row in stats.feedback.species_advice" :key="row.species" class="fp-row">
+                  <view class="fp-hd">
+                    <text class="fp-sp">{{ row.species }}</text>
+                    <text class="fp-rate mono">误报 {{ row.false_positives }}/{{ row.alarms }}（{{ Math.round(row.fp_rate * 100) }}%）</text>
+                  </view>
+                  <text class="fp-adv">{{ row.advice }}</text>
+                  <button
+                    v-if="row.suggested_threshold != null"
+                    class="fp-apply"
+                    :disabled="applyingThreshold || host.store.busy"
+                    @click="applyThreshold(row.suggested_threshold!)"
+                  >✦ 一键应用建议阈值（{{ row.suggested_threshold.toFixed(2) }}）</button>
+                </view>
+              </view>
+            </template>
+            <text v-else class="cap empty">暂无误报标记 — 在告警页或告警详情点击「误报」，系统将按物种统计误报率并自动生成置信度阈值优化建议。</text>
+            <text class="cap">人机协同闭环：人工核验误报原因 → 自动计算物种误报率与建议阈值 → 一键下发至检测规则。</text>
+          </view>
+        </view>
       </template>
     </view>
   </template>
@@ -597,6 +677,49 @@ function onPieBg() { selectedSlice.value = null }
         <b>完成率 {{ stats?.exec.total ? Math.round((stats.exec.completed / stats.exec.total) * 100) : 0 }}%</b>
       </view>
       <text class="qh-an-sub">平均完成耗时 <b>{{ fmtSeconds(stats?.exec.avg_done_seconds) }}</b> · 双模联动占 <b>{{ pctText(stats?.exec.dual_share) }}</b>(分母=已完成指令)· 失败 {{ stats?.exec.failed ?? 0 }} 次</text>
+    </view>
+  </view>
+
+  <!-- 1-bit 版：驱离前后鸟数对照 -->
+  <view class="qh-window">
+    <view class="qh-tbar"><view class="qh-tbar__box">×</view><text class="qh-tbar__t">驱离前后对照 · 后续 30s</text></view>
+    <view class="qh-window__bd">
+      <template v-if="stats?.repel_comparison && stats.repel_comparison.items.length">
+        <view class="cmp-list">
+          <view v-for="item in stats.repel_comparison.items" :key="item.command_id" class="cmp-row" @click="item.task_id && host.replayTaskTime(item.task_id, item.video_time)">
+            <view class="cmp-l">
+              <text class="cmp-sp">{{ item.species }} · {{ modeCn[item.mode] }}{{ item.duration }}s</text>
+              <text class="cmp-meta mono">录像 {{ item.video_time }}s 起</text>
+            </view>
+            <view class="cmp-r">
+              <text v-if="item.observable" class="cmp-val mono">{{ item.before_count }}只 → {{ item.after_count }}只</text>
+              <text v-else class="cmp-na">片尾不足2s</text>
+            </view>
+          </view>
+        </view>
+      </template>
+      <text v-else class="qh-an-sub">完成关联告警的驱离后，自动对照后续 30 秒检测帧鸟数变化</text>
+      <text class="qh-an-sub">口径：取自同段录像驱离后至多 30 秒的 YOLOv8 检测帧，不代表真实硬件驱离效果</text>
+    </view>
+  </view>
+
+  <!-- 1-bit 版：误报反馈与阈值建议 -->
+  <view class="qh-window">
+    <view class="qh-tbar"><view class="qh-tbar__box">×</view><text class="qh-tbar__t">误报反馈 · 阈值建议</text></view>
+    <view class="qh-window__bd">
+      <template v-if="stats?.feedback && stats.feedback.total > 0">
+        <view class="fp-list">
+          <view v-for="row in stats.feedback.species_advice" :key="row.species" class="fp-row">
+            <view class="fp-hd">
+              <text class="fp-sp">{{ row.species }}</text>
+              <text class="fp-rate mono">误报 {{ row.false_positives }}/{{ row.alarms }}（{{ Math.round(row.fp_rate * 100) }}%）</text>
+            </view>
+            <text class="fp-adv">{{ row.advice }}</text>
+            <button v-if="row.suggested_threshold != null" class="fp-apply" :disabled="applyingThreshold || host.store.busy" @click="applyThreshold(row.suggested_threshold!)">一键应用阈值 {{ row.suggested_threshold.toFixed(2) }}</button>
+          </view>
+        </view>
+      </template>
+      <text v-else class="qh-an-sub">在告警页标记「误报」后，此处自动生成按物种置信度阈值优化建议</text>
     </view>
   </view>
   </template>
@@ -720,6 +843,33 @@ function onPieBg() { selectedSlice.value = null }
 .gauge .mini .r{display:flex;justify-content:space-between;gap:6px;font-size:9.5px;border-bottom:1px solid var(--ink-300);padding-bottom:3px;color:var(--ink-700)}
 .gauge .mini .r.last{border-bottom:0}
 .gauge .mini .r b{font-weight:700;color:var(--ink-900);text-align:right}
+/* 驱离前后鸟数对照 */
+.cmp-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:9px}
+.cmp-kpi{border:1.5px solid var(--ink-900);background:var(--surface-sunken);padding:6px 4px;text-align:center}
+.cmp-kpi .n{display:block;font-size:13.5px;font-weight:900;color:var(--ink-900)}
+.cmp-kpi .k{display:block;font-size:8.5px;color:var(--ink-500);margin-top:2px;font-weight:700}
+.cmp-list{display:flex;flex-direction:column;gap:6px}
+.cmp-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 8px;border:1.5px solid var(--ink-900);background:var(--surface-card);cursor:pointer}
+.cmp-l{min-width:0;display:flex;flex-direction:column;gap:2px}
+.cmp-sp{font-size:11.5px;font-weight:900;color:var(--ink-900)}
+.cmp-mode{font-size:9px;background:var(--accent);color:var(--accent-fg);padding:0 5px;margin-left:4px;font-weight:800}
+.cmp-meta{font-size:8.5px;color:var(--ink-400)}
+.cmp-r{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex-shrink:0}
+.cmp-val{font-size:12px;font-weight:900;color:var(--ink-900)}
+.cmp-tag{font-size:8.5px;font-weight:900;padding:1px 5px;border:1px solid var(--ink-900);background:#fef7e6;color:#8c5a00}
+.cmp-tag.ok{background:#c8e858;color:#0f291e}
+.cmp-na{font-size:9px;color:var(--ink-400)}
+/* 误报反馈闭环 */
+.fp-chips{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
+.fp-chip{font-size:9px;font-weight:800;padding:2px 6px;border:1.5px solid var(--ink-900);background:var(--surface-sunken);color:var(--ink-900)}
+.fp-list{display:flex;flex-direction:column;gap:8px}
+.fp-row{border:1.5px solid var(--ink-900);background:var(--surface-sunken);padding:8px 9px;display:flex;flex-direction:column;gap:5px}
+.fp-hd{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.fp-sp{font-size:12px;font-weight:900;color:var(--ink-900)}
+.fp-rate{font-size:9.5px;font-weight:900;color:#c93135}
+.fp-adv{font-size:10px;color:var(--ink-700);line-height:1.48}
+.fp-apply{margin-top:2px;min-height:30px;border:1.5px solid var(--ink-900);border-radius:0;background:var(--accent);color:var(--accent-fg);font-size:10.5px;font-weight:900;cursor:pointer}
+.fp-apply[disabled]{opacity:.5;cursor:default}
 @media (prefers-reduced-motion: reduce){
   .linewrap .mk,.heat i,.pie .slice,.pie .slice circle,.rank .track i{transition:none !important}
   .linewrap .mk:hover,.heat i:hover{transform:none}
