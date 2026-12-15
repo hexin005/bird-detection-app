@@ -62,9 +62,13 @@ class FeedbackAndComparisonTests(unittest.TestCase):
         self.assertEqual(sparrow['false_positives'], 2)
         self.assertAlmostEqual(sparrow['fp_rate'], 0.67, places=2)
         self.assertEqual(sparrow['suggested_threshold'], 0.70)
+        self.assertEqual(sparrow['action_kind'], 'threshold')
         self.assertIn('0.70', sparrow['advice'])
         dove = sp_map['珠颈斑鸠']
+        self.assertEqual(dove['action_kind'], 'roi')
+        self.assertIsNone(dove['suggested_threshold'])
         self.assertIn('圈选挂果区', dove['advice'])
+        self.assertIn('不建议调高置信度', dove['advice'])
 
         with self.assertRaises(Conflict):
             self.store.mark_feedback(a1, 'blurry', '', user_id=999)
@@ -137,14 +141,47 @@ class FeedbackAndComparisonTests(unittest.TestCase):
             self.assertEqual(stats['feedback']['species_advice'][0]['species'], '白喉红臀鹎')
             suggested = stats['feedback']['species_advice'][0]['suggested_threshold']
             self.assertIsNotNone(suggested)
-            # 模拟前端「一键应用建议阈值」闭环
-            cur_cfg = client.get('/api/state', headers=headers).json()['settings']
-            upd = client.put('/api/settings', json={**cur_cfg, 'confidence': suggested}, headers=headers)
+            # 模拟前端「一键应用建议阈值」闭环（走 /api/me/threshold，管理员与普通账号通用）
+            upd = client.put('/api/me/threshold', json={'confidence': suggested}, headers=headers)
             self.assertEqual(upd.status_code, 200)
+            self.assertAlmostEqual(upd.json()['confidence'], suggested, places=2)
             stats_after = client.get('/api/stats?range=7d', headers=headers).json()
             self.assertAlmostEqual(stats_after['feedback']['current_threshold'], suggested, places=2)
 
-            # 已处理的历史告警也支持补记误报（保持 handled 状态，不误改为 ignored）
+            # 管理员仍可通过 /api/settings 改回全局阈值且立刻生效
+            cur_cfg = client.get('/api/state', headers=headers).json()['settings']
+            upd_admin = client.put('/api/settings', json={**cur_cfg, 'confidence': 0.40}, headers=headers)
+            self.assertEqual(upd_admin.status_code, 200)
+            self.assertAlmostEqual(client.get('/api/state', headers=headers).json()['settings']['confidence'], 0.40, places=2)
+            self.assertTrue(client.get('/api/me', headers=headers).json()['is_device_admin'])
+
+            # 普通注册账号（非设备管理员）：PUT /api/settings 仍被 403 拦截，但 PUT /api/me/threshold 可独立校准本人阈值且不影响管理员
+            normal_user = app.state.store.create_user('farmer@example.com', 'farmer-pass-123')
+            normal_token = client.post('/api/login', json={'username': 'farmer@example.com', 'password': 'farmer-pass-123'}).json()['token']
+            normal_headers = {'Authorization': 'Bearer ' + normal_token}
+            self.assertFalse(client.get('/api/me', headers=normal_headers).json()['is_device_admin'])
+            self.assertFalse(client.get('/api/state', headers=normal_headers).json()['is_device_admin'])
+            self.assertEqual(
+                client.put('/api/settings', json={'scenario': 'normal', 'confidence': 0.65, 'consecutive': 2, 'cooldown': 20}, headers=normal_headers).status_code,
+                403,
+            )
+            aid_u = app.state.store.alarm('T_USER', '树麻雀', 1, 0.58, 'u1.jpg', 1.0, 4, 1, time.time(), user_id=normal_user['id'])[0]
+            self.assertEqual(client.post(f'/api/alarms/{aid_u}/feedback', json={'reason': 'non_bird', 'note': '落叶'}, headers=normal_headers).status_code, 200)
+            u_stats = client.get('/api/stats?range=7d', headers=normal_headers).json()
+            u_suggested = u_stats['feedback']['species_advice'][0]['suggested_threshold']
+            self.assertEqual(u_suggested, 0.65)
+            u_upd = client.put('/api/me/threshold', json={'confidence': u_suggested}, headers=normal_headers)
+            self.assertEqual(u_upd.status_code, 200)
+            self.assertAlmostEqual(client.get('/api/state', headers=normal_headers).json()['settings']['confidence'], 0.65, places=2)
+            u_stats_after = client.get('/api/stats?range=7d', headers=normal_headers).json()
+            self.assertAlmostEqual(u_stats_after['feedback']['current_threshold'], 0.65, places=2)
+            # 应用建议阈值后应自动收敛，不再继续建议上调到 0.70
+            self.assertIsNone(u_stats_after['feedback']['species_advice'][0]['suggested_threshold'])
+            self.assertIn('暂无需继续上调', u_stats_after['feedback']['species_advice'][0]['advice'])
+            # 管理员自身阈值不受普通账号个人阈值影响
+            self.assertAlmostEqual(client.get('/api/state', headers=headers).json()['settings']['confidence'], 0.40, places=2)
+
+            # 已处理的历史告警也支持补记误报（保持 handled 状态，不误改为 ignored），且 outside_zone 引导圈选挂果区而非上调阈值
             aid2 = app.state.store.alarm('T_HTTP', '东方喜鹊', 1, 0.93, 'h2.jpg', 0.5, 2, 1, time.time(), user_id=1)[0]
             app.state.store.start_command('req-fb-handled-1', aid2, 3, 1, 'both')
             app.state.store.tick(time.time() + 1)
@@ -161,6 +198,9 @@ class FeedbackAndComparisonTests(unittest.TestCase):
             self.assertEqual(detail2['feedback_reason'], 'outside_zone')
             listed = client.get('/api/alarm-list?species=东方喜鹊', headers=headers).json()['items']
             self.assertEqual(listed[0]['feedback_reason'], 'outside_zone')
+            admin_advice = {x['species']: x for x in client.get('/api/stats?range=7d', headers=headers).json()['feedback']['species_advice']}
+            self.assertEqual(admin_advice['东方喜鹊']['action_kind'], 'roi')
+            self.assertIsNone(admin_advice['东方喜鹊']['suggested_threshold'])
 
 
 if __name__ == '__main__':

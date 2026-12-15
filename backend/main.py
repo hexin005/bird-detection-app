@@ -62,6 +62,10 @@ class Preferences(BaseModel):
     cooldown: float = Field(ge=1, le=300)
 
 
+class ConfidencePref(BaseModel):
+    confidence: float = Field(ge=.1, le=.95)
+
+
 class StartVideo(BaseModel):
     video_id: Optional[str] = None
     fruit_zone: Optional[tuple[float, float, float, float]] = None
@@ -359,7 +363,9 @@ def create_app(settings=None):
                 'display_name': profile['display_name'] or profile['username'],
                 'email': profile['email'],
                 'avatar': ('/api/avatars/' + avatar) if avatar else None,
-                'theme': profile['theme'] or 'b1bit'}
+                'theme': profile['theme'] or 'b1bit',
+                'is_device_admin': bool(profile.get('is_device_admin')),
+                'confidence': store.config(user[1])['confidence']}
 
     @app.put('/api/me')
     def update_me(body: DisplayName, user=Depends(auth)):
@@ -379,6 +385,12 @@ def create_app(settings=None):
     def update_my_preferences(body: ThemePref, user=Depends(auth)):
         store.set_user_theme(user[1], body.theme)
         return {'ok': True, 'theme': body.theme}
+
+    @app.put('/api/me/threshold')
+    def update_my_threshold(body: ConfidencePref, user=Depends(auth)):
+        """任何登录账号均可调整本人识别置信度阈值(按账号持久化,不影响全局设备参数管理员权限)。"""
+        cfg = store.set_user_confidence(user[1], body.confidence)
+        return {'ok': True, 'confidence': cfg['confidence'], 'settings': cfg}
 
     # ---- 自动哨兵:响应规则 / 定时巡逻 ----
 
@@ -777,7 +789,7 @@ def create_app(settings=None):
         admin = store.rows('SELECT is_device_admin FROM users WHERE id=?', (user[1],))
         if not admin or not admin[0]['is_device_admin']:
             raise HTTPException(403, '仅设备管理员可修改设备参数')
-        return store.configure(body.model_dump())
+        return store.configure(body.model_dump(), user[1])
 
     @app.post('/api/alarms/{alarm_id}/ignore')
     def ignore(alarm_id: str, user=Depends(auth)):

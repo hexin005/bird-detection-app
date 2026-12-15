@@ -10,6 +10,7 @@ const selected = ref<VideoItem | null>(null)
 export type FruitZone = [number, number, number, number]
 const zone = ref<FruitZone | null>(null)
 const editingZone = ref(false)
+const zoneOpenRequested = ref(false)
 watch(() => selected.value?.id, () => { zone.value = null; editingZone.value = false }, { flush: 'sync' })
 const uploading = ref(false)
 const percent = ref(0)
@@ -32,7 +33,7 @@ export function useWorkspace(store: Store) {
   /** 会话级重置(登出/换账号) */
   function reset() {
     initialized = false
-    zone.value = null; editingZone.value = false
+    zone.value = null; editingZone.value = false; zoneOpenRequested.value = false
     selected.value = null; uploading.value = false; percent.value = 0; error.value = ''
   }
   function choose() {
@@ -96,5 +97,5 @@ export function useWorkspace(store: Store) {
     return /^[0-9a-f]{16,}$/i.test(stem) ? `视频 ${stem.slice(0, 6).toUpperCase()}` : name
   })
 
-  return { selected, zone, editingZone, uploading, percent, error, monitor, running, sameVideo, path, displayName, init, reset, choose, start, stop, destroyPicker }
+  return { selected, zone, editingZone, zoneOpenRequested, uploading, percent, error, monitor, running, sameVideo, path, displayName, init, reset, choose, start, stop, destroyPicker }
 }

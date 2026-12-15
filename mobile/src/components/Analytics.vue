@@ -569,11 +569,16 @@ function onPieBg() { selectedSlice.value = null }
                     :disabled="applyingThreshold || host.store.busy"
                     @click="applyThreshold(row.suggested_threshold!)"
                   >✦ 一键应用建议阈值（{{ row.suggested_threshold.toFixed(2) }}）</button>
+                  <button
+                    v-else-if="row.action_kind === 'roi' || row.top_reason === 'outside_zone'"
+                    class="fp-apply"
+                    @click="host.openFruitZoneSetup()"
+                  >✦ 去圈选挂果区</button>
                 </view>
               </view>
             </template>
-            <text v-else class="cap empty">暂无误报标记 — 在告警页或告警详情点击「误报」，系统将按物种统计误报率并自动生成置信度阈值优化建议。</text>
-            <text class="cap">人机协同闭环：人工核验误报原因 → 自动计算物种误报率与建议阈值 → 一键下发至检测规则。</text>
+            <text v-else class="cap empty">暂无误报标记 — 在告警页或告警详情点击「误报」，系统将按物种统计误报率并自动生成优化建议。</text>
+            <text class="cap">规则：视觉误报按「误报均置信 + 0.05」对齐 0.05 档位（封顶 0.85）；「不在挂果区」优先引导圈选挂果区防漏检 · 任意账号均可独立保存本人阈值。</text>
           </view>
         </view>
       </template>
@@ -716,10 +721,11 @@ function onPieBg() { selectedSlice.value = null }
             </view>
             <text class="fp-adv">{{ row.advice }}</text>
             <button v-if="row.suggested_threshold != null" class="fp-apply" :disabled="applyingThreshold || host.store.busy" @click="applyThreshold(row.suggested_threshold!)">一键应用阈值 {{ row.suggested_threshold.toFixed(2) }}</button>
+            <button v-else-if="row.action_kind === 'roi' || row.top_reason === 'outside_zone'" class="fp-apply" @click="host.openFruitZoneSetup()">去圈选挂果区</button>
           </view>
         </view>
       </template>
-      <text v-else class="qh-an-sub">在告警页标记「误报」后，此处自动生成按物种置信度阈值优化建议</text>
+      <text v-else class="qh-an-sub">在告警页标记「误报」后，此处自动生成按物种阈值或挂果区优化建议</text>
     </view>
   </view>
   </template>

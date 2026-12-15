@@ -6,7 +6,7 @@ export type Frame = { key: string; frame_id: number; video_time: number; duratio
 export type Preferences = { scenario: 'normal' | 'offline' | 'timeout'; confidence: number; consecutive: number; cooldown: number }
 export type AutoRule = { id: number; user_id: number; name: string; trigger: 'alarm_any' | 'alarm_burst'; mode: 'acoustic' | 'infrared' | 'both'; duration: number; cooldown_minutes: number; enabled: number; last_fired_at: number | null; created_at: number }
 export type Patrol = { user_id: number; enabled: number; start_minute: number; end_minute: number; interval_minutes: number; mode: 'acoustic' | 'infrared' | 'both'; duration: number; last_fired_at: number | null }
-export type Me = { username: string; display_name: string; email: string | null; avatar: string | null; theme: 'b1bit' | 'tower' | 'signal' | 'pixel' }
+export type Me = { username: string; display_name: string; email: string | null; avatar: string | null; theme: 'b1bit' | 'tower' | 'signal' | 'pixel'; is_device_admin?: boolean; confidence?: number }
 export type RepelComparisonItem = {
   command_id: string; alarm_id: string; task_id: string; species: string
   mode: 'acoustic' | 'infrared' | 'both'; duration: number; at: number; video_time: number
@@ -21,6 +21,7 @@ export type RepelComparisonStats = {
 export type SpeciesThresholdAdvice = {
   species: string; alarms: number; false_positives: number; fp_rate: number
   avg_fp_confidence: number; top_reason: FeedbackReason; top_reason_label: string
+  action_kind?: 'roi' | 'threshold' | 'review'
   suggested_threshold: number | null; advice: string
 }
 export type FeedbackStats = {
@@ -56,6 +57,7 @@ export type LibraryDetail = LibraryItem & { zone_report?: ZoneReport; intervals:
 export type State = {
   alarms: Alarm[]; commands: Command[]; events: Event[];
   counts: { total: number; pending: number; completed: number }; settings: Preferences;
+  is_device_admin?: boolean;
   latest_detection?: { id: string; species: string; count: number; at: number } | null;
   monitor: { status: string; task_id: string | null; message: string; frame: Frame | null; source: string; model: string; device: string; sample_fps: number; source_ready: boolean; model_ready: boolean; progress?: number; result_ready?: boolean; stream_ready?: boolean; video_id?: string };
   media_ticket: string; server_time: number;

@@ -10,6 +10,12 @@ const first = ref<[number, number] | null>(null)
 const open = ref(false), ready = ref(false), message = ref('')
 const preview = computed(() => store.media('video-preview/' + source.value))
 watch(source, () => { open.value = false; first.value = null; ready.value = false; message.value = '' })
+watch(() => ws.zoneOpenRequested.value, req => {
+  if (req && !ws.running.value && !ws.uploading.value) {
+    ws.zoneOpenRequested.value = false
+    edit()
+  }
+}, { immediate: true })
 onBeforeUnmount(() => { ws.editingZone.value = false })
 function edit() {
   open.value = true

@@ -174,15 +174,39 @@ function updatePreference(key: 'confidence' | 'consecutive' | 'cooldown', value:
     <view class="qh-sheet">
       <view class="qh-sheet__grab"/>
       <view class="qh-sheet__titlerow"><text class="qh-sheet__title">设置</text><view class="qh-iconbtn--sm" @click="host.modal = ''"><svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></view></view>
-      <text style="font-size:var(--text-base);font-weight:500;color:var(--ink-900);">场景切换</text>
-      <view v-for="opt in [{id:'normal',name:'正常执行',desc:'识别到鸟类后人工确认驱离'},{id:'offline',name:'设备离线',desc:'演示设备不在线时的界面与提示'},{id:'timeout',name:'执行超时',desc:'演示指令无响应时的状态与恢复'}]" :key="opt.id" class="qh-radio" :class="{ 'is-selected': host.preferences.scenario === opt.id }" @click="host.preferences.scenario = opt.id as Preferences['scenario']">
+      <text class="qh-svcinfo" style="margin-top:-2px">
+        {{ host.s?.is_device_admin ? '设备管理员 · 可修改全部设备与检测参数' : '普通账号 · 可自由调整本人识别置信度阈值；设备场景与告警连帧参数仅设备管理员可改' }}
+      </text>
+      <text style="font-size:var(--text-base);font-weight:500;color:var(--ink-900);">场景切换{{ host.s?.is_device_admin ? '' : '（仅设备管理员）' }}</text>
+      <view
+        v-for="opt in [{id:'normal',name:'正常执行',desc:'识别到鸟类后人工确认驱离'},{id:'offline',name:'设备离线',desc:'演示设备不在线时的界面与提示'},{id:'timeout',name:'执行超时',desc:'演示指令无响应时的状态与恢复'}]"
+        :key="opt.id"
+        class="qh-radio"
+        :class="{ 'is-selected': host.preferences.scenario === opt.id }"
+        :style="host.s?.is_device_admin ? '' : 'opacity:0.55;pointer-events:none'"
+        @click="host.s?.is_device_admin && (host.preferences.scenario = opt.id as Preferences['scenario'])"
+      >
         <view class="qh-radio__circle"><view class="qh-radio__dot"/></view>
         <view class="qh-radio__info"><text class="qh-radio__name">{{ opt.name }}</text><text class="qh-radio__desc">{{ opt.desc }}</text></view>
       </view>
-      <view class="qh-paramrow"><view class="qh-paramrow__top"><text class="qh-paramrow__name">置信度阈值</text><text class="qh-paramrow__value">{{ host.preferences.confidence.toFixed(2) }}</text></view><slider :min="10" :max="95" :step="5" :value="Math.round(host.preferences.confidence * 100)" activeColor="var(--accent)" backgroundColor="var(--ink-100)" @change="updatePreference('confidence', Number($event.detail.value))" /></view>
-      <view class="qh-paramrow"><view class="qh-paramrow__top"><text class="qh-paramrow__name">连续检出帧数</text><text class="qh-paramrow__value">{{ host.preferences.consecutive }} 帧</text></view><slider :min="1" :max="10" :step="1" :value="host.preferences.consecutive" activeColor="var(--accent)" backgroundColor="var(--ink-100)" @change="updatePreference('consecutive', Number($event.detail.value))" /></view>
-      <view class="qh-paramrow"><view class="qh-paramrow__top"><text class="qh-paramrow__name">事件合并间隔</text><text class="qh-paramrow__value">{{ host.preferences.cooldown }} 秒</text></view><slider :min="1" :max="300" :step="1" :value="host.preferences.cooldown" activeColor="var(--accent)" backgroundColor="var(--ink-100)" @change="updatePreference('cooldown', Number($event.detail.value))" /></view>
-      <button class="qh-btn qh-btn--primary" :disabled="host.store.busy || !!host.store.active" @click="host.run(async() => { await host.store.mutate('/settings','PUT',host.preferences); host.modal=''; host.notify('设置已保存') })">保存设置</button>
+      <view class="qh-paramrow"><view class="qh-paramrow__top"><text class="qh-paramrow__name">置信度阈值{{ host.s?.is_device_admin ? '' : '（按本人账号生效）' }}</text><text class="qh-paramrow__value">{{ host.preferences.confidence.toFixed(2) }}</text></view><slider :min="10" :max="95" :step="5" :value="Math.round(host.preferences.confidence * 100)" activeColor="var(--accent)" backgroundColor="var(--ink-100)" @change="updatePreference('confidence', Number($event.detail.value))" /></view>
+      <view class="qh-paramrow" :style="host.s?.is_device_admin ? '' : 'opacity:0.55'"><view class="qh-paramrow__top"><text class="qh-paramrow__name">连续检出帧数{{ host.s?.is_device_admin ? '' : '（仅管理员）' }}</text><text class="qh-paramrow__value">{{ host.preferences.consecutive }} 帧</text></view><slider :min="1" :max="10" :step="1" :disabled="!host.s?.is_device_admin" :value="host.preferences.consecutive" activeColor="var(--accent)" backgroundColor="var(--ink-100)" @change="updatePreference('consecutive', Number($event.detail.value))" /></view>
+      <view class="qh-paramrow" :style="host.s?.is_device_admin ? '' : 'opacity:0.55'"><view class="qh-paramrow__top"><text class="qh-paramrow__name">事件合并间隔{{ host.s?.is_device_admin ? '' : '（仅管理员）' }}</text><text class="qh-paramrow__value">{{ host.preferences.cooldown }} 秒</text></view><slider :min="1" :max="300" :step="1" :disabled="!host.s?.is_device_admin" :value="host.preferences.cooldown" activeColor="var(--accent)" backgroundColor="var(--ink-100)" @change="updatePreference('cooldown', Number($event.detail.value))" /></view>
+      <button
+        class="qh-btn qh-btn--primary"
+        :disabled="host.store.busy || (!!host.s?.is_device_admin && !!host.store.active)"
+        @click="host.run(async() => {
+          if (host.s?.is_device_admin) {
+            await host.store.mutate('/settings', 'PUT', host.preferences)
+            host.modal = ''
+            host.notify('设置已保存')
+          } else {
+            await host.store.mutate('/me/threshold', 'PUT', { confidence: host.preferences.confidence })
+            host.modal = ''
+            host.notify('本人识别阈值已保存')
+          }
+        })"
+      >{{ host.s?.is_device_admin ? '保存设置' : '保存本人识别阈值' }}</button>
       <view class="qh-logoutrow"><text style="color:var(--danger-fg)" @click="host.run(() => host.store.logout())">退出登录</text><text style="color:var(--brand-500)" @click="host.run(() => host.store.logout())">更换服务</text></view>
       <text class="qh-svcinfo">服务 {{ host.store.server }} · 视频 HLS · 推理 {{ host.s?.monitor.device || 'cpu' }} · {{ host.s?.monitor.sample_fps || 2 }} 帧/秒抽样</text>
     </view>

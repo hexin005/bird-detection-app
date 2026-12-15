@@ -94,7 +94,10 @@ class Store:
         self.db.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email)')
         self.db.execute('''CREATE TABLE IF NOT EXISTS user_preferences (
           user_id INTEGER PRIMARY KEY REFERENCES users(id),
-          theme TEXT NOT NULL DEFAULT 'b1bit')''')
+          theme TEXT NOT NULL DEFAULT 'b1bit',
+          confidence REAL)''')
+        if 'confidence' not in {r[1] for r in self.db.execute('PRAGMA table_info(user_preferences)')}:
+            self.db.execute('ALTER TABLE user_preferences ADD COLUMN confidence REAL')
         # 自动哨兵:响应规则(每用户多条) + 定时巡逻(每用户一条)
         self.db.execute('''CREATE TABLE IF NOT EXISTS automation_rules (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -226,9 +229,17 @@ class Store:
 
     def get_profile(self, user_id):
         rows = self.rows('''SELECT u.id, u.username, u.email, u.display_name, u.avatar_path,
-                            COALESCE(p.theme, 'b1bit') AS theme
+                            u.is_device_admin,
+                            COALESCE(p.theme, 'b1bit') AS theme,
+                            p.confidence AS user_confidence
                             FROM users u LEFT JOIN user_preferences p ON p.user_id = u.id WHERE u.id=?''', (user_id,))
         return rows[0] if rows else None
+
+    def is_device_admin(self, user_id):
+        if user_id is None:
+            return True
+        rows = self.rows('SELECT is_device_admin FROM users WHERE id=?', (user_id,))
+        return bool(rows and rows[0]['is_device_admin'])
 
     def update_profile(self, user_id, display_name=None, avatar_path=None):
         changes, values = [], []
@@ -252,16 +263,39 @@ class Store:
             db.execute('UPDATE users SET password=? WHERE id=?', (hashed, user_id))
             db.execute('DELETE FROM sessions WHERE user_id=?', (user_id,))
 
-    def config(self):
-        return json.loads(self.rows('SELECT value FROM settings WHERE id=1')[0]['value'])
+    def config(self, user_id=None):
+        cfg = json.loads(self.rows('SELECT value FROM settings WHERE id=1')[0]['value'])
+        if user_id is not None:
+            pref = self.rows('SELECT confidence FROM user_preferences WHERE user_id=?', (user_id,))
+            if pref and pref[0]['confidence'] is not None:
+                cfg['confidence'] = round(float(pref[0]['confidence']), 2)
+        return cfg
 
-    def configure(self, changes):
+    def set_user_confidence(self, user_id, confidence):
+        """按账号保存个人识别置信度阈值(0.10-0.95),使非管理员注册账号也能独立校准检测灵敏度。"""
+        val = round(float(confidence), 2)
+        if not 0.1 <= val <= 0.95:
+            raise ValueError('置信度阈值必须在 0.10 到 0.95 之间')
+        with self.tx() as db:
+            db.execute('''INSERT INTO user_preferences (user_id, theme, confidence) VALUES (?,?,?)
+                          ON CONFLICT(user_id) DO UPDATE SET confidence=excluded.confidence''', (user_id, 'signal', val))
+            admin = db.execute('SELECT is_device_admin FROM users WHERE id=?', (user_id,)).fetchone()
+            busy = db.execute("SELECT 1 FROM commands WHERE status IN ('pending','running')").fetchone()
+            if admin and admin[0] and not busy:
+                cfg = json.loads(db.execute('SELECT value FROM settings WHERE id=1').fetchone()[0])
+                cfg['confidence'] = val
+                db.execute('UPDATE settings SET value=? WHERE id=1', (json.dumps(cfg),))
+        return self.config(user_id)
+
+    def configure(self, changes, actor_user_id=None):
         with self.tx() as db:
             if db.execute("SELECT 1 FROM commands WHERE status IN ('pending','running')").fetchone():
                 raise Conflict('执行期间不能切换演示参数')
             config = json.loads(db.execute('SELECT value FROM settings WHERE id=1').fetchone()[0])
             config.update(changes)
             db.execute('UPDATE settings SET value=? WHERE id=1', (json.dumps(config),))
+            if actor_user_id is not None and 'confidence' in changes:
+                db.execute('UPDATE user_preferences SET confidence=NULL WHERE user_id=?', (actor_user_id,))
         return config
 
     def alarm(self, task_id, species, count, confidence, snapshot, video_time, frame_id, cooldown, now=None, video_clock=False, bbox=None, user_id=None, manual_review=False):
@@ -530,7 +564,8 @@ class Store:
             counts['completed'] = self.rows(f"SELECT COUNT(*) n FROM commands WHERE status='completed' {aw}", aargs)[0]['n']
             counts['pending'] = counts['pending'] or 0
             return {'alarms': alarms, 'commands': commands, 'events': events, 'counts': counts,
-                    'latest_detection': self.latest_detection(user_id), 'settings': self.config()}
+                    'latest_detection': self.latest_detection(user_id), 'settings': self.config(user_id),
+                    'is_device_admin': self.is_device_admin(user_id)}
 
     def latest_detection(self, user_id=None):
         """最近一次检测告警(任意状态):驱动 App 端"监测到鸟情"提醒,自动处理过的告警也能被看到。"""
@@ -683,8 +718,14 @@ class Store:
         }
 
     def _feedback_stats(self, start, user_id=None):
-        """误报反馈汇总与按物种置信度阈值调整建议(人机协同闭环)。"""
-        cur_conf = round(float(self.config().get('confidence', 0.35)), 2)
+        """误报反馈汇总与按物种阈值/挂果区建议(人机协同闭环)。
+
+        规则：
+        - 「不在挂果区」属于空间区域误报而非低置信度误报，不建议上调置信度阈值（避免漏检真鸟），改为引导圈选挂果区；
+        - 视觉误报（认错鸟种 / 画质模糊 / 非鸟类目标）在误报率 ≥ 25% 或累计 ≥ 2 条时，
+          按「视觉误报平均置信度 + 0.05」向上对齐至 0.05 档位（封顶 0.85），避免过度过滤。
+        """
+        cur_conf = round(float(self.config(user_id).get('confidence', 0.35)), 2)
         aw = 'AND a.user_id=?' if user_id is not None else ''
         args = (start, user_id) if user_id is not None else (start,)
         reason_counts = {k: 0 for k in self.FEEDBACK_REASONS}
@@ -698,8 +739,11 @@ class Store:
         for r in fp_rows:
             if r['reason'] in reason_counts:
                 reason_counts[r['reason']] += 1
-            bucket = by_species.setdefault(r['species'], {'confs': [], 'reasons': {}})
-            bucket['confs'].append(float(r['confidence'] or 0.0))
+            bucket = by_species.setdefault(r['species'], {'confs': [], 'visual_confs': [], 'reasons': {}})
+            conf = float(r['confidence'] or 0.0)
+            bucket['confs'].append(conf)
+            if r['reason'] != 'outside_zone':
+                bucket['visual_confs'].append(conf)
             bucket['reasons'][r['reason']] = bucket['reasons'].get(r['reason'], 0) + 1
         totals_rows = self.rows(f'SELECT a.species, COUNT(*) AS n FROM alarms a WHERE a.at>=? {aw} GROUP BY a.species', args)
         totals = {r['species']: int(r['n']) for r in totals_rows}
@@ -711,26 +755,34 @@ class Store:
             avg_fp_conf = round(sum(info['confs']) / fp_n, 2)
             top_reason = max(info['reasons'].items(), key=lambda kv: (kv[1], kv[0]))[0]
             top_label = self.FEEDBACK_REASONS.get(top_reason, top_reason)
-            suggested = None
-            if fp_rate >= 0.25 or fp_n >= 2:
-                # 向上取整至 0.05 档位(对齐前端设置滑块步长;先 round 消除浮点尾差),不低于当前阈值+0.05,上限 0.90
-                snapped = round(math.ceil(round((avg_fp_conf + 0.05) * 20, 6)) / 20, 2)
-                candidate = min(0.90, max(round(cur_conf + 0.05, 2), snapped))
-                if candidate > cur_conf:
-                    suggested = candidate
             pct = int(round(fp_rate * 100))
+            suggested = None
+            action_kind = 'review'
             if top_reason == 'outside_zone':
-                tip = f'误报率 {pct}%（{fp_n}/{total_n}），主因「{top_label}」· 建议开启「圈选挂果区」过滤区外目标'
-                if suggested:
-                    tip += f'，或将置信度阈值调高至 {suggested:.2f}'
-            elif suggested:
-                tip = f'误报率 {pct}%（{fp_n}/{total_n}），主因「{top_label}」· 建议将置信度阈值调高至 {suggested:.2f}'
+                action_kind = 'roi'
+                tip = f'误报率 {pct}%（{fp_n}/{total_n}），主因「{top_label}」· 属画面区域误报，不建议调高置信度（易漏检真鸟），建议开启「圈选挂果区」过滤区外目标'
             else:
-                tip = f'误报率 {pct}%（{fp_n}/{total_n}），主因「{top_label}」· 当前阈值 {cur_conf:.2f} 已处高位，建议结合画面光线与机位复核'
+                vconfs = info['visual_confs'] or info['confs']
+                visual_avg = round(sum(vconfs) / len(vconfs), 2)
+                if fp_rate >= 0.25 or len(vconfs) >= 2:
+                    # 向上取整至 0.05 档位(对齐前端设置滑块步长;先 round 消除浮点尾差),封顶 0.85 保真鸟召回;
+                    # 仅当目标阈值严格高于当前阈值时才建议上调,应用后自动收敛不再连环递增
+                    snapped = round(math.ceil(round((visual_avg + 0.05) * 20, 6)) / 20, 2)
+                    candidate = min(0.85, snapped)
+                    if candidate > cur_conf:
+                        suggested = candidate
+                        action_kind = 'threshold'
+                        tip = f'误报率 {pct}%（{fp_n}/{total_n}），主因「{top_label}」（视觉误报均置信 {int(round(visual_avg * 100))}%）· 建议将置信度阈值调高至 {suggested:.2f}'
+                    elif cur_conf >= 0.85:
+                        tip = f'误报率 {pct}%（{fp_n}/{total_n}），主因「{top_label}」· 当前阈值 {cur_conf:.2f} 已处高位，继续调高易漏检真鸟，建议结合画面光线与机位复核'
+                    else:
+                        tip = f'误报率 {pct}%（{fp_n}/{total_n}），主因「{top_label}」· 当前阈值 {cur_conf:.2f} 已高于历史视觉误报均置信（{int(round(visual_avg * 100))}%），暂无需继续上调'
+                else:
+                    tip = f'误报率 {pct}%（{fp_n}/{total_n}），主因「{top_label}」· 误报占比较低，暂无需上调阈值，可继续观察'
             advice_list.append({
                 'species': sp, 'alarms': total_n, 'false_positives': fp_n, 'fp_rate': fp_rate,
                 'avg_fp_confidence': avg_fp_conf, 'top_reason': top_reason, 'top_reason_label': top_label,
-                'suggested_threshold': suggested, 'advice': tip,
+                'action_kind': action_kind, 'suggested_threshold': suggested, 'advice': tip,
             })
         advice_list.sort(key=lambda x: (-x['false_positives'], -x['fp_rate'], x['species']))
         return {

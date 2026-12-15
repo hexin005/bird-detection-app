@@ -198,7 +198,9 @@ class VideoLibrary:
         有告警时返回 None。连续帧以抽样帧间隔(stride)推断,缺检帧会自然打断连击。"""
         if alarms:
             return None
-        config = self.store.config()
+        owner_rows = self.store.rows('SELECT user_id FROM tasks WHERE id=?', (task_id,))
+        owner = owner_rows[0]['user_id'] if owner_rows else None
+        config = self.store.config(owner)
         threshold, required = config['confidence'], config['consecutive']
         if not samples:
             return {'reason': 'no_bird', 'max_confidence': 0, 'threshold': threshold, 'longest_streak': 0, 'required': required}

@@ -6,6 +6,7 @@ import type { Alarm, AutoRule, Command, Event, FeedbackReason, LibrarySummary, P
 import { askAssistant, assistantState, resetAssistant, stopAssistant } from '../../data/assistantStore'
 import { applyTheme, startupTheme, type ThemeId } from '../../theme'
 import { adviseRepel } from '../../utils/repelAdvisor'
+import { useWorkspace } from './useWorkspace'
 
 export type PageId = 'monitor' | 'alarms' | 'control' | 'records' | 'guide' | 'me' | 'themes' | 'analytics'
 export type RepelMode = 'acoustic' | 'infrared' | 'both'
@@ -210,11 +211,16 @@ export function createHost() {
     notify('已记录误报反馈，统计页已更新阈值建议')
   }
   async function applySuggestedThreshold(threshold: number) {
-    const cur = s.value?.settings || preferences
-    const next = { ...cur, confidence: Number(Math.min(0.95, Math.max(0.1, threshold)).toFixed(2)) }
-    await store.mutate('/settings', 'PUT', next)
-    Object.assign(preferences, next)
-    notify(`置信度阈值已更新为 ${next.confidence.toFixed(2)}`)
+    const val = Number(Math.min(0.95, Math.max(0.1, threshold)).toFixed(2))
+    await store.mutate('/me/threshold', 'PUT', { confidence: val })
+    preferences.confidence = val
+    notify(`本人识别阈值已更新为 ${val.toFixed(2)}`)
+  }
+  function openFruitZoneSetup() {
+    const ws = useWorkspace(store)
+    ws.zoneOpenRequested.value = true
+    nav('monitor')
+    notify('请在视频首帧上依次点选挂果区两个对角')
   }
   function replayTaskTime(taskId: string, videoTime: number) {
     modal.value = ''; recordMode.value = 'videos'; recordDate.value = ''
@@ -419,7 +425,7 @@ export function createHost() {
     preferences, older, historyEnd, fetchedAlarm, fetchedCommand, theme,
     alarm, selectedAlarmRow, confirmAdvice, detailAdvice, command, pending, events, groupedEvents, remaining, offline, activeMode, tickerText, todayAlarms,
     rules, patrol, recordsSummary, alarmSpecies, guideSpecies, recordDate, assistantOpen, assistantMax,
-    run, nav, openAlarm, openFeedback, submitFeedback, applySuggestedThreshold, replayAlarm, replayTaskTime, settings, openScene, handle, execute, notify, requestIgnore, requestIgnoreMany, viewSpeciesAlarms, viewSpeciesGuide,
+    run, nav, openAlarm, openFeedback, submitFeedback, applySuggestedThreshold, openFruitZoneSetup, replayAlarm, replayTaskTime, settings, openScene, handle, execute, notify, requestIgnore, requestIgnoreMany, viewSpeciesAlarms, viewSpeciesGuide,
     quickRepel, loadAutomation, saveRule, removeRule, savePatrol, askAIAbout, applyAdvice, loadKnowledge, applyGentleMode, applyHabituationRotation,
     inspectEvent, loadHistory, loadDetectionHistory, detectionEnd, refreshToday, loadRecordsSummary, resetTransient, setTheme, onTokenChange,
   })

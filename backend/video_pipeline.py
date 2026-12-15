@@ -135,7 +135,7 @@ class VideoPipeline(VideoMonitor):
                 frame = cv2.resize(frame, (width, height))
                 sampled = frame_no % stride == 0
                 started = time.monotonic()
-                config = self.store.config()
+                config = self.store.config(self.owner)
                 signature = (config['confidence'], config['consecutive'])
                 if signature != rule_signature:
                     gate = AlarmGate()

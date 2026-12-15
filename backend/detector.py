@@ -118,7 +118,7 @@ class VideoMonitor:
                     self.set_status('ended', '录像已结束，可重新开始监测')
                     return
                 frame_no += 1
-                config = self.store.config()
+                config = self.store.config(self.owner)
                 result = self.model.predict(frame, conf=config['confidence'], imgsz=640,
                                             device=self.settings.device, verbose=False)[0]
                 detections = []
