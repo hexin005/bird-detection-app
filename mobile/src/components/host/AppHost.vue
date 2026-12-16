@@ -17,6 +17,16 @@ import Analytics from '../Analytics.vue'
 import AssistantWidget from '../assistant/AssistantWidget.vue'
 import AssistantChat from '../assistant/AssistantChat.vue'
 import { alertNewAlarms, stopAlertTitleFlash } from '../../utils/alertNotify'
+import { effectiveOrchardProfile, orchardState } from '../../data/orchardContext'
+import {
+  CLIMATE_ZONES,
+  GROWTH_STAGES,
+  classifyClimateZone,
+  inferGrowthStage,
+  sortedFruitsForZone,
+  type FruitId,
+  type GrowthStageId,
+} from '../../utils/orchardAdvisor'
 
 const store = useOrchard()
 const host = createHost()
@@ -27,11 +37,32 @@ const meHomeRef = ref<{ load: () => Promise<void> } | null>(null)
 const analyticsRef = ref<{ load: () => Promise<void> } | null>(null)
 const feedbackReason = ref<FeedbackReason>('wrong_species')
 const feedbackNote = ref('')
+const orchardFruit = ref<FruitId>('grape')
+const orchardStageMode = ref<'auto' | 'manual'>('auto')
+const orchardStage = ref<GrowthStageId>('harvest')
+
+const orchardZoneId = computed(() => classifyClimateZone(
+  orchardState.place?.latitude ?? orchardState.profile.latitude,
+  orchardState.place?.name ?? orchardState.profile.location_name,
+))
+const orchardZoneLabel = computed(() => CLIMATE_ZONES[orchardZoneId.value].label)
+const orchardFruitsList = computed(() => sortedFruitsForZone(orchardZoneId.value))
+const orchardAutoStage = computed(() => inferGrowthStage(orchardFruit.value, orchardZoneId.value))
+const orchardAutoStageLabel = computed(() => GROWTH_STAGES.find(s => s.id === orchardAutoStage.value)?.label || '')
+
 watch(() => host.modal, m => {
   if (m === 'mFeedback') {
     feedbackReason.value = (host.feedbackTarget?.feedback_reason as FeedbackReason) || 'wrong_species'
     feedbackNote.value = ''
+  } else if (m === 'mOrchard') {
+    const p = effectiveOrchardProfile()
+    orchardFruit.value = p.fruit
+    orchardStageMode.value = p.stage_mode
+    orchardStage.value = p.stage_mode === 'manual' ? p.stage : inferGrowthStage(p.fruit, orchardZoneId.value)
   }
+})
+watch(() => orchardState.openModalNonce, () => {
+  if (store.token) host.openOrchardProfile()
 })
 
 defineExpose({ host })
@@ -43,6 +74,8 @@ async function onTokenChanged(token?: string) {
   workspace.reset()
   if (token) {
     void host.loadKnowledge()
+    void host.loadOrchardProfile()
+    void host.loadAutomation()
     try {
       const me = await store.request<{ theme: ThemeId }>('/me')
       host.setTheme(me.theme === 'tower' || me.theme === 'pixel' ? 'b1bit' : me.theme) // setTheme 内部同步应用 DOM 与全局缓存
@@ -246,6 +279,70 @@ function updatePreference(key: 'confidence' | 'consecutive' | 'cooldown', value:
     </view>
   </view>
 
+  <!-- ======================= 弹窗:本园档案配置(果树与物候期) ======================= -->
+  <view v-if="host.modal === 'mOrchard'" class="qh-mask qh-mask--bottom is-open" @click.self="host.modal = ''">
+    <view class="qh-sheet">
+      <view class="qh-sheet__grab"/>
+      <view class="qh-sheet__titlerow">
+        <text class="qh-sheet__title">本园档案 · 因地制宜护果</text>
+        <button class="qh-iconbtn--sm" aria-label="关闭本园档案配置" @click="host.modal = ''">×</button>
+      </view>
+      <text class="fp-sub mono">
+        当前定位：{{ orchardState.place?.name || orchardState.profile.location_name || '未定位（可点顶部地区条设置）' }} · {{ orchardZoneLabel }}
+      </text>
+
+      <text class="oc-sec">主栽果树（已按所在果区优先排序）</text>
+      <view class="oc-fruits">
+        <view
+          v-for="item in orchardFruitsList"
+          :key="item.id"
+          class="oc-chip"
+          :class="{ 'is-on': orchardFruit === item.id }"
+          @click="orchardFruit = item.id"
+        >
+          <text class="oc-chip__t">{{ item.name }}</text>
+          <text v-if="item.recommended" class="oc-chip__rec">本区常见</text>
+        </view>
+      </view>
+
+      <text class="oc-sec">当前物候期（支持大棚/早晚熟手动覆盖）</text>
+      <view class="oc-mode">
+        <button class="oc-mbtn" :class="{ 'is-on': orchardStageMode === 'auto' }" @click="orchardStageMode = 'auto'">
+          自动推算（{{ orchardAutoStageLabel }}）
+        </button>
+        <button class="oc-mbtn" :class="{ 'is-on': orchardStageMode === 'manual' }" @click="orchardStageMode = 'manual'; orchardStage = orchardAutoStage">
+          手动指定阶段
+        </button>
+      </view>
+      <view v-if="orchardStageMode === 'manual'" class="oc-stages">
+        <view
+          v-for="st in GROWTH_STAGES"
+          :key="st.id"
+          class="fp-opt"
+          :class="{ 'is-on': orchardStage === st.id }"
+          @click="orchardStage = st.id"
+        >
+          <text class="fp-opt__t">{{ st.label }}</text>
+          <text class="fp-opt__d">{{ st.desc }}</text>
+        </view>
+      </view>
+
+      <button
+        class="qh-btn qh-btn--primary"
+        :disabled="host.store.busy"
+        @click="host.run(() => host.saveOrchardProfile({
+          fruit: orchardFruit,
+          stage_mode: orchardStageMode,
+          stage: orchardStageMode === 'manual' ? orchardStage : orchardAutoStage,
+          location_name: orchardState.place?.name ?? orchardState.profile.location_name,
+          latitude: orchardState.place?.latitude ?? orchardState.profile.latitude,
+          longitude: orchardState.place?.longitude ?? orchardState.profile.longitude,
+        }))"
+      >{{ host.store.busy ? '正在保存…' : '保存本园档案' }}</button>
+      <text class="qh-svcinfo">保存后将联动首页防鸟与农事策略、驱离物候提醒及 AI 助手果园上下文（按账号独立保存）</text>
+    </view>
+  </view>
+
   <!-- ======================= 弹窗:标记误报反馈 ======================= -->
   <view v-if="host.modal === 'mFeedback' && host.feedbackTarget" class="qh-mask qh-mask--bottom is-open" @click.self="host.modal = ''">
     <view class="qh-sheet">
@@ -291,13 +388,14 @@ function updatePreference(key: 'confidence' | 'consecutive' | 'cooldown', value:
       <text class="qh-dialog__title">确认启动非接触声光驱离？</text>
       <text class="qh-dialog__desc">{{ host.activeMode.desc }}</text>
 
-      <!-- 保护物种提醒(既护果也护鸟) -->
-      <view v-if="host.confirmAdvice?.protection" class="eco-card">
-        <view class="eco-card__hd">
+      <!-- 保护物种与物候护果提醒(既护果也护鸟) -->
+      <view v-if="host.confirmAdvice?.protection || host.confirmAdvice?.orchardNote" class="eco-card">
+        <view v-if="host.confirmAdvice?.protection" class="eco-card__hd">
           <text class="eco-card__badge">护鸟提醒</text>
           <text class="eco-card__sp">{{ host.confirmAdvice.species }} · {{ host.confirmAdvice.protection }}</text>
         </view>
-        <text class="eco-card__desc">{{ host.confirmAdvice.ecoNote }}</text>
+        <text v-if="host.confirmAdvice?.ecoNote" class="eco-card__desc">{{ host.confirmAdvice.ecoNote }}</text>
+        <text v-if="host.confirmAdvice?.orchardNote" class="eco-card__desc eco-card__orch">🌱 {{ host.confirmAdvice.orchardNote }}</text>
         <button
           v-if="host.confirmAdvice.recommendGentle && (host.mode !== 'acoustic' || host.duration !== 3)"
           class="eco-card__btn"
@@ -432,6 +530,73 @@ function updatePreference(key: 'confidence' | 'consecutive' | 'cooldown', value:
   font-size: 10.5px;
   line-height: 1.45;
   color: var(--ink-700);
+}
+.eco-card__orch {
+  font-weight: 700;
+  color: #1b4332;
+  padding-top: 3px;
+  border-top: 1px dashed var(--line-strong);
+}
+.oc-sec {
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--ink-900);
+  margin-top: 2px;
+}
+.oc-fruits {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+.oc-chip {
+  border: 2px solid var(--ink-900);
+  background: var(--surface-card);
+  padding: 7px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  cursor: pointer;
+}
+.oc-chip.is-on {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.oc-chip__t {
+  font-size: 11.5px;
+  font-weight: 900;
+}
+.oc-chip__rec {
+  font-size: 8.5px;
+  font-weight: 800;
+  padding: 1px 4px;
+  border: 1px solid currentColor;
+  opacity: 0.85;
+}
+.oc-mode {
+  display: flex;
+  gap: 6px;
+}
+.oc-mbtn {
+  flex: 1;
+  min-height: 32px;
+  padding: 6px 6px;
+  line-height: 1.3;
+  border: 2px solid var(--ink-900);
+  background: var(--surface-card);
+  color: var(--ink-900);
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.oc-mbtn.is-on {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.oc-stages {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
 }
 .eco-card__btn {
   margin-top: 2px;

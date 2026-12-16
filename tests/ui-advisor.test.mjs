@@ -2,6 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { groupAlarms } from '../mobile/src/utils/alarmGroups.ts'
 import { adviseRepel, forecastBirdRisk } from '../mobile/src/utils/repelAdvisor.ts'
+import {
+  classifyClimateZone,
+  evaluateOrchardStrategy,
+  inferGrowthStage,
+  sortedFruitsForZone,
+} from '../mobile/src/utils/orchardAdvisor.ts'
 
 test('groupAlarms merges consecutive alarms of same species and task within gap window', () => {
   const alarms = [
@@ -51,4 +57,67 @@ test('forecastBirdRisk combines hour and precipitation weather codes', () => {
   assert.equal(forecastBirdRisk(16, 61).level, 'low')
   assert.equal(forecastBirdRisk(22, 0).level, 'low')
   assert.equal(forecastBirdRisk(12, 2).level, 'mid')
+})
+
+test('orchardAdvisor adapts strategy across dormant, harvest+rain, and windy weather', () => {
+  assert.equal(classifyClimateZone(32.06, '南京市'), 'yangtze')
+  assert.equal(classifyClimateZone(23.13, '广州市'), 'south')
+  assert.equal(inferGrowthStage('grape', 'yangtze', 12), 'dormant')
+  assert.equal(inferGrowthStage('citrus', 'yangtze', 12), 'harvest')
+  assert.equal(sortedFruitsForZone('south')[0].recommended, true)
+
+  // 1) 休眠期：生态休防 + 若自动巡逻开着给出关闭巡逻快捷按钮
+  const dormant = evaluateOrchardStrategy({
+    profile: { fruit: 'grape', stage_mode: 'manual', stage: 'dormant', location_name: '南京市', latitude: 32.06, longitude: 118.79 },
+    weather: { temperature: 1, code: 2, humidity: 65, windSpeed: 10 },
+    hour: 9,
+    month: 12,
+    patrolEnabled: true,
+  })
+  assert.equal(dormant.guardLevel, 'eco_rest')
+  assert.ok(dormant.quickActions.some(a => a.kind === 'patrol' && a.patrolPatch.enabled === 0))
+  assert.ok(dormant.farmingTips.some(t => t.includes('防冻')))
+
+  // 2) 成熟采收期 + 晴暖晨昏 + 明日有雨 + 大风：高危戒备 + 抢收防灰霉 + 抗风阈值建议 + 晨昏双模巡逻
+  const harvestWindy = evaluateOrchardStrategy({
+    profile: { fruit: 'grape', stage_mode: 'manual', stage: 'harvest', location_name: '南京市', latitude: 32.06, longitude: 118.79 },
+    weather: {
+      temperature: 28,
+      code: 0,
+      humidity: 70,
+      windSpeed: 34,
+      daily: [
+        { date: '2026-08-10', code: 0, tempMax: 31, tempMin: 22, rainProb: 15, rainSum: 0 },
+        { date: '2026-08-11', code: 61, tempMax: 27, tempMin: 21, rainProb: 80, rainSum: 14 },
+        { date: '2026-08-12', code: 2, tempMax: 29, tempMin: 21, rainProb: 20, rainSum: 0 },
+      ],
+    },
+    hour: 7,
+    month: 8,
+    currentThreshold: 0.35,
+    patrolEnabled: false,
+  })
+  assert.equal(harvestWindy.guardLevel, 'critical')
+  assert.ok(harvestWindy.farmingTips.some(t => t.includes('灰霉') || t.includes('抢收')))
+  assert.ok(harvestWindy.quickActions.some(a => a.kind === 'threshold' && a.threshold === 0.45))
+  assert.ok(harvestWindy.quickActions.some(a => a.kind === 'patrol' && a.patrolPatch.enabled === 1))
+  assert.equal(harvestWindy.next3Days.length, 3)
+
+  // 3) 驱离顾问结合休眠期自动推荐温和/忽略，结合成熟期高危鸟种给出果损提示
+  const alarm = { id: 'A9', species: '白喉红臀鹎', at: 5000, status: 'new' }
+  const dormantRepel = adviseRepel({
+    alarm,
+    alarms: [alarm],
+    orchard: { fruitName: '葡萄', stage: 'dormant', stageLabel: '休眠/采后期', isKeyBird: true },
+  })
+  assert.equal(dormantRepel?.recommendGentle, true)
+  assert.ok(dormantRepel?.orchardNote?.includes('无挂果'))
+
+  const harvestRepel = adviseRepel({
+    alarm,
+    alarms: [alarm],
+    orchard: { fruitName: '葡萄', stage: 'harvest', stageLabel: '成熟采收期', isKeyBird: true },
+  })
+  assert.equal(harvestRepel?.recommendGentle, false)
+  assert.ok(harvestRepel?.orchardNote?.includes('次生霉变'))
 })

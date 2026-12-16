@@ -4,6 +4,7 @@
 // 图片提问:附件单张存 pendingImageFile,发送走 chat-image 原始字节(后端免 multipart),解析与文本共用。
 import { reactive } from 'vue'
 import type { AssistantRef, ChatMsg } from '../types'
+import { aiWeatherSummary } from './orchardContext'
 
 export type AssistantConn = { server: string; token: string }
 
@@ -145,10 +146,16 @@ export async function askAssistant(question: string, conn: AssistantConn, alarmI
         .filter(m => !m.error && m.text)
         .slice(-7, -1)
         .map(m => ({ role: m.role, content: m.text.slice(0, 2000) }))
+      const weatherCtx = aiWeatherSummary.value
       resp = await fetch(conn.server + '/api/assistant/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + conn.token },
-        body: JSON.stringify({ question: q, history, ...(alarmId ? { alarm_id: alarmId } : {}) }),
+        body: JSON.stringify({
+          question: q,
+          history,
+          ...(alarmId ? { alarm_id: alarmId } : {}),
+          ...(weatherCtx ? { weather_context: weatherCtx } : {}),
+        }),
         signal: ctrl.signal,
       })
     }

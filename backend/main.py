@@ -53,6 +53,16 @@ class AssistantAsk(BaseModel):
     question: str = Field(min_length=1, max_length=500)
     history: list[AssistantHistory] = Field(default_factory=list)
     alarm_id: Optional[str] = None  # 告警详情「问 AI」链路传入;建议绑定该告警(须归属且待处理)
+    weather_context: Optional[str] = Field(default=None, max_length=240)  # 实时定位与气象摘要(供因地制宜问答)
+
+
+class OrchardProfileIn(BaseModel):
+    fruit: Literal['cherry', 'grape', 'peach', 'apple', 'pear', 'citrus', 'blueberry', 'bayberry', 'lychee', 'kiwi']
+    stage_mode: Literal['auto', 'manual'] = 'auto'
+    stage: Literal['dormant', 'bloom', 'young', 'coloring', 'harvest'] = 'harvest'
+    location_name: Optional[str] = Field(default=None, max_length=60)
+    latitude: Optional[float] = Field(default=None, ge=-90, le=90)
+    longitude: Optional[float] = Field(default=None, ge=-180, le=180)
 
 
 class Preferences(BaseModel):
@@ -392,6 +402,19 @@ def create_app(settings=None):
         cfg = store.set_user_confidence(user[1], body.confidence)
         return {'ok': True, 'confidence': cfg['confidence'], 'settings': cfg}
 
+    @app.get('/api/me/orchard')
+    def get_my_orchard(user=Depends(auth)):
+        """读取当前账号的果园档案（主栽果树、物候期、定位坐标）。"""
+        return store.get_orchard_profile(user[1])
+
+    @app.put('/api/me/orchard')
+    def update_my_orchard(body: OrchardProfileIn, user=Depends(auth)):
+        """保存当前账号的果园档案（所有登录账号均可独立配置）。"""
+        return store.set_orchard_profile(
+            user[1], body.fruit, body.stage_mode, body.stage,
+            body.location_name, body.latitude, body.longitude,
+        )
+
     # ---- 自动哨兵:响应规则 / 定时巡逻 ----
 
     @app.get('/api/automation/rules')
@@ -699,7 +722,7 @@ def create_app(settings=None):
         """SSE 流式问答:meta(参考资料) → delta* → [advice] → done;AI 只读,建议由用户点击执行。"""
         if not assistant_mod.IN_FLIGHT.acquire():
             raise HTTPException(409, '上一条回答仍在生成，请稍候')
-        blocks, refs = assistant_mod.retrieve(body.question, store, user[1])
+        blocks, refs = assistant_mod.retrieve(body.question, store, user[1], body.weather_context)
         messages = assistant_mod.build_messages(body.question, blocks,
                                                 [item.model_dump() for item in body.history])
         return _assistant_stream(messages, refs, _advice_alarm_ctx(body, refs, user[1]))

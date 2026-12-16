@@ -3,6 +3,7 @@
 // 2. 防鸟习惯化:检测同一鸟种短时间内反复返场,建议轮换声波/红外/双模参数,避免单一刺激失效;
 // 3. 鸟情时段气象风险:结合时段(晨昏觅食高峰)与天气代码给出简明风险提示。
 import { SPECIES_GUIDE, type GuideLevel } from '../data/speciesGuide.ts'
+import type { GrowthStageId } from './orchardAdvisor.ts'
 
 export type AdvisorMode = 'acoustic' | 'infrared' | 'both'
 export type AdvisorAlarm = { id: string; species: string; at: number; status: string }
@@ -29,7 +30,8 @@ export type RepelAdvice = {
   protection: string | null
   level: GuideLevel | null
   ecoNote: string
-  /** 是否推荐切换为温和驱离(声波 · 3秒):中/低危害保护鸟类且尚未发生习惯化返场 */
+  orchardNote?: string
+  /** 是否推荐切换为温和驱离(声波 · 3秒):中/低危害保护鸟类或休眠期且尚未发生习惯化返场 */
   recommendGentle: boolean
   habituation: HabituationAdvice | null
 }
@@ -45,9 +47,10 @@ export function adviseRepel(params: {
   alarms?: readonly AdvisorAlarm[]
   commands?: readonly AdvisorCommand[]
   knowledge?: ReadonlyMap<string, { domestic_protection: string | null; level: GuideLevel; advice: string }>
+  orchard?: { fruitName: string; stage: GrowthStageId; stageLabel: string; isKeyBird: boolean } | null
   windowSec?: number
 }): RepelAdvice | null {
-  const { alarm, alarms = [], commands = [], knowledge, windowSec = 900 } = params
+  const { alarm, alarms = [], commands = [], knowledge, orchard = null, windowSec = 900 } = params
   if (!alarm) return null
   const kn = knowledge?.get(alarm.species)
   const fallback = STATIC_MAP.get(alarm.species)
@@ -88,8 +91,19 @@ export function adviseRepel(params: {
     }
   }
 
-  const recommendGentle = Boolean(protection && (level === 'low' || level === 'mid') && !habituation)
-  return { species: alarm.species, protection, level, ecoNote, recommendGentle, habituation }
+  let orchardNote = ''
+  if (orchard) {
+    if (orchard.stage === 'dormant') {
+      orchardNote = `本园${orchard.fruitName}当前处${orchard.stageLabel}（无挂果），鸟类多以越冬虫卵或草籽为食，建议优先忽略或仅用温和声波惊离。`
+    } else if (orchard.stage === 'bloom' && alarm.species === '花蜜鸟') {
+      orchardNote = `本园${orchard.fruitName}正值${orchard.stageLabel}，花蜜鸟可协助传粉，强烈建议忽略告警、切勿强声波惊扰。`
+    } else if ((orchard.stage === 'harvest' || orchard.stage === 'coloring') && orchard.isKeyBird) {
+      orchardNote = `本园${orchard.fruitName}正值${orchard.stageLabel}，${alarm.species}为本果高危害鸟，啄伤果实易诱发次生霉变，建议及时非接触驱散。`
+    }
+  }
+
+  const recommendGentle = Boolean((protection && (level === 'low' || level === 'mid') || orchard?.stage === 'dormant') && !habituation)
+  return { species: alarm.species, protection, level, ecoNote, ...(orchardNote ? { orchardNote } : {}), recommendGentle, habituation }
 }
 
 export type BirdRiskForecast = { level: 'high' | 'mid' | 'low'; label: string; tip: string }

@@ -6,6 +6,8 @@ import type { Alarm, AutoRule, Command, Event, FeedbackReason, LibrarySummary, P
 import { askAssistant, assistantState, resetAssistant, stopAssistant } from '../../data/assistantStore'
 import { applyTheme, startupTheme, type ThemeId } from '../../theme'
 import { adviseRepel } from '../../utils/repelAdvisor'
+import { resolveOrchardMeta, type FruitId, type GrowthStageId } from '../../utils/orchardAdvisor'
+import { applyServerOrchardProfile, effectiveOrchardProfile } from '../../data/orchardContext'
 import { useWorkspace } from './useWorkspace'
 
 export type PageId = 'monitor' | 'alarms' | 'control' | 'records' | 'guide' | 'me' | 'themes' | 'analytics'
@@ -105,17 +107,28 @@ export function createHost() {
   const selectedAlarmRow = computed(() => selectedAlarm.value
     ? (s.value?.alarms.find(a => a.id === selectedAlarm.value) || (fetchedAlarm.value?.id === selectedAlarm.value ? fetchedAlarm.value : null))
     : null)
+  function orchardContextFor(species?: string | null) {
+    const meta = resolveOrchardMeta(effectiveOrchardProfile())
+    return {
+      fruitName: meta.fruit.name,
+      stage: meta.stageId,
+      stageLabel: meta.stageLabel,
+      isKeyBird: !!species && meta.fruit.keyBirds.includes(species),
+    }
+  }
   const confirmAdvice = computed(() => adviseRepel({
     alarm: selectedAlarmRow.value,
     alarms: s.value?.alarms || [],
     commands: s.value?.commands || [],
     knowledge: knowledgeMap.value,
+    orchard: orchardContextFor(selectedAlarmRow.value?.species),
   }))
   const detailAdvice = computed(() => adviseRepel({
     alarm: alarm.value,
     alarms: s.value?.alarms || [],
     commands: s.value?.commands || [],
     knowledge: knowledgeMap.value,
+    orchard: orchardContextFor(alarm.value?.species),
   }))
   const command = computed(() => s.value?.commands.find(c => c.id === detailId.value) || (fetchedCommand.value?.id === detailId.value ? fetchedCommand.value : null))
   const pending = computed(() => s.value?.alarms.filter(a => a.status === 'new') || [])
@@ -215,6 +228,28 @@ export function createHost() {
     await store.mutate('/me/threshold', 'PUT', { confidence: val })
     preferences.confidence = val
     notify(`本人识别阈值已更新为 ${val.toFixed(2)}`)
+  }
+  function openOrchardProfile() { modal.value = 'mOrchard' }
+  async function loadOrchardProfile() {
+    try {
+      const data = await store.request<{
+        fruit: FruitId; stage_mode: 'auto' | 'manual'; stage: GrowthStageId
+        location_name: string | null; latitude: number | null; longitude: number | null; configured?: boolean
+      }>('/me/orchard')
+      applyServerOrchardProfile(data)
+    } catch { /* 档案拉取失败时保留本地默认值，不阻塞进入 */ }
+  }
+  async function saveOrchardProfile(payload: {
+    fruit: FruitId; stage_mode: 'auto' | 'manual'; stage: GrowthStageId
+    location_name?: string | null; latitude?: number | null; longitude?: number | null
+  }) {
+    const saved = await store.request<{
+      fruit: FruitId; stage_mode: 'auto' | 'manual'; stage: GrowthStageId
+      location_name: string | null; latitude: number | null; longitude: number | null; configured?: boolean
+    }>('/me/orchard', 'PUT', payload)
+    applyServerOrchardProfile(saved)
+    modal.value = ''
+    notify('本园档案已保存，护果与农事建议已更新')
   }
   function openFruitZoneSetup() {
     const ws = useWorkspace(store)
@@ -425,7 +460,7 @@ export function createHost() {
     preferences, older, historyEnd, fetchedAlarm, fetchedCommand, theme,
     alarm, selectedAlarmRow, confirmAdvice, detailAdvice, command, pending, events, groupedEvents, remaining, offline, activeMode, tickerText, todayAlarms,
     rules, patrol, recordsSummary, alarmSpecies, guideSpecies, recordDate, assistantOpen, assistantMax,
-    run, nav, openAlarm, openFeedback, submitFeedback, applySuggestedThreshold, openFruitZoneSetup, replayAlarm, replayTaskTime, settings, openScene, handle, execute, notify, requestIgnore, requestIgnoreMany, viewSpeciesAlarms, viewSpeciesGuide,
+    run, nav, openAlarm, openFeedback, submitFeedback, applySuggestedThreshold, openFruitZoneSetup, openOrchardProfile, loadOrchardProfile, saveOrchardProfile, replayAlarm, replayTaskTime, settings, openScene, handle, execute, notify, requestIgnore, requestIgnoreMany, viewSpeciesAlarms, viewSpeciesGuide,
     quickRepel, loadAutomation, saveRule, removeRule, savePatrol, askAIAbout, applyAdvice, loadKnowledge, applyGentleMode, applyHabituationRotation,
     inspectEvent, loadHistory, loadDetectionHistory, detectionEnd, refreshToday, loadRecordsSummary, resetTransient, setTheme, onTokenChange,
   })

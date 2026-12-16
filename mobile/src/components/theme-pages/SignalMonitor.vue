@@ -13,6 +13,7 @@ import { SPECIES_GUIDE, LEVEL_META } from '../../data/speciesGuide'
 import VideoPlayer from '../VideoPlayer.vue'
 import OdometerNum from '../host/OdometerNum.vue'
 import FlapText from '../host/FlapText.vue'
+import OrchardAdvisorCard from '../OrchardAdvisorCard.vue'
 import type { LibraryDetail, Stats } from '../../types'
 
 const host = useHost()
@@ -236,6 +237,9 @@ function requestRepel() {
     <view class="orch-stat"><text class="b mono">{{ fmtSec(stats?.exec.avg_start_seconds) }}</text><text class="s">平均响应</text></view>
     <view class="orch-stat"><text class="b mono">{{ stats?.exec.dual_share == null ? '暂无' : Math.round(stats.exec.dual_share * 100) + '%' }}</text><text class="s">双模占比</text></view>
   </view>
+
+  <!-- L5 因地制宜 · 护果与农事协同卡（地域气候 × 果树 × 物候 × 气象） -->
+  <OrchardAdvisorCard />
 
   <text class="orch-foot">模拟执行器演示环境 · 护果同时守护野生鸟类</text>
 

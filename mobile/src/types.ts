@@ -1,4 +1,14 @@
 export type FeedbackReason = 'wrong_species' | 'outside_zone' | 'blurry' | 'non_bird'
+export type OrchardProfile = {
+  fruit: 'cherry' | 'grape' | 'peach' | 'apple' | 'pear' | 'citrus' | 'blueberry' | 'bayberry' | 'lychee' | 'kiwi'
+  stage_mode: 'auto' | 'manual'
+  stage: 'dormant' | 'bloom' | 'young' | 'coloring' | 'harvest'
+  location_name: string | null
+  latitude: number | null
+  longitude: number | null
+  configured?: boolean
+  updated_at?: number | null
+}
 export type Alarm = { id: string; task_id: string; species: string; count: number; confidence: number; at: number; last_seen: number; hits: number; status: string; snapshot: string; video_time: number; frame_id: number; site: string; feedback_reason?: FeedbackReason | null }
 export type Command = { id: string; alarm_id: string | null; duration: number; scenario: string; status: string; at: number; started_at: number | null; ended_at: number | null; message: string; mode?: 'acoustic' | 'infrared' | 'both' }
 export type Event = { id: number; kind: string; ref_id: string; at: number; message: string }

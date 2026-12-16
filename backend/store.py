@@ -132,6 +132,16 @@ class Store:
           reason TEXT NOT NULL,
           note TEXT,
           created_at REAL NOT NULL)''')
+        # 本园档案:按账号持久化主栽果树、物候期与地区坐标,驱动因地制宜护果与农事建议
+        self.db.execute('''CREATE TABLE IF NOT EXISTS orchard_profiles (
+          user_id INTEGER PRIMARY KEY REFERENCES users(id),
+          fruit TEXT NOT NULL DEFAULT 'grape',
+          stage_mode TEXT NOT NULL DEFAULT 'auto',
+          stage TEXT NOT NULL DEFAULT 'harvest',
+          location_name TEXT,
+          latitude REAL,
+          longitude REAL,
+          updated_at REAL NOT NULL)''')
         self.db.commit()
         with self.tx() as db:
             if not db.execute('SELECT 1 FROM users').fetchone():
@@ -256,6 +266,52 @@ class Store:
         with self.tx() as db:
             db.execute('''INSERT INTO user_preferences (user_id, theme) VALUES (?,?)
                           ON CONFLICT(user_id) DO UPDATE SET theme=excluded.theme''', (user_id, theme))
+
+    def get_orchard_profile(self, user_id):
+        rows = self.rows('SELECT * FROM orchard_profiles WHERE user_id=?', (user_id,))
+        if rows:
+            row = rows[0]
+            return {
+                'fruit': row['fruit'],
+                'stage_mode': row['stage_mode'],
+                'stage': row['stage'],
+                'location_name': row['location_name'],
+                'latitude': row['latitude'],
+                'longitude': row['longitude'],
+                'configured': True,
+                'updated_at': row['updated_at'],
+            }
+        return {
+            'fruit': 'grape',
+            'stage_mode': 'auto',
+            'stage': 'harvest',
+            'location_name': None,
+            'latitude': None,
+            'longitude': None,
+            'configured': False,
+            'updated_at': None,
+        }
+
+    def set_orchard_profile(self, user_id, fruit, stage_mode='auto', stage='harvest',
+                            location_name=None, latitude=None, longitude=None):
+        now = time.time()
+        loc = (location_name or '').strip()[:60] or None
+        lat = round(float(latitude), 4) if latitude is not None else None
+        lon = round(float(longitude), 4) if longitude is not None else None
+        with self.tx() as db:
+            db.execute('''INSERT INTO orchard_profiles
+                          (user_id, fruit, stage_mode, stage, location_name, latitude, longitude, updated_at)
+                          VALUES (?,?,?,?,?,?,?,?)
+                          ON CONFLICT(user_id) DO UPDATE SET
+                            fruit=excluded.fruit,
+                            stage_mode=excluded.stage_mode,
+                            stage=excluded.stage,
+                            location_name=COALESCE(excluded.location_name, orchard_profiles.location_name),
+                            latitude=COALESCE(excluded.latitude, orchard_profiles.latitude),
+                            longitude=COALESCE(excluded.longitude, orchard_profiles.longitude),
+                            updated_at=excluded.updated_at''',
+                       (user_id, fruit, stage_mode, stage, loc, lat, lon, now))
+        return self.get_orchard_profile(user_id)
 
     def set_password(self, user_id, hashed):
         """改密/重置密码:同一事务内吊销该用户全部会话,旧 token/媒体票据/WS 即刻失效。"""

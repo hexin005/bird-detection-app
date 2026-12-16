@@ -15,6 +15,7 @@ import re
 import httpx
 
 from .knowledge import KNOWLEDGE_SPECIES
+from .orchard_knowledge import format_orchard_context_block
 
 ASSISTANT_MODEL_FIELDS = ('name', 'en', 'scientific_name', 'family', 'domestic_protection',
                           'iucn_status', 'level', 'desc', 'harm', 'traits', 'voice',
@@ -160,16 +161,16 @@ def _card_block(row):
     return f'【知识卡】{head}\n{body}'
 
 
-def retrieve(question: str, store, user_id=None):
-    """检索三分类(可叠加):明确鸟种 / 本园统计 / 非特定鸟种知识。返回 (blocks, refs)。
-    知识卡全局共享;本园统计与记录按 user_id 在 SQL 阶段隔离,提示词不承担权限。"""
+def retrieve(question: str, store, user_id=None, weather_context: str | None = None):
+    """检索三分类(可叠加):明确鸟种 / 本园统计 / 非特定鸟种知识 + 可选本园果园档案上下文。
+    知识卡全局共享;本园统计、档案与记录按 user_id 在 SQL 阶段隔离,提示词不承担权限。"""
     blocks, refs = [], []
     species = _match_species(question, _knowledge_rows(store))
     for row in species:
         blocks.append(_card_block(row))
         refs.append({'kind': 'species', 'name': row['name']})
-    is_stat = any(w in question for w in STAT_WORDS) and not any(
-        w in question for w in ('世界', '全球', '地球上', '全国'))
+    is_global = any(w in question for w in ('世界', '全球', '地球上', '全国'))
+    is_stat = any(w in question for w in STAT_WORDS) and not is_global
     if is_stat:
         blocks.append(_stats_block(question, store, user_id))
         refs.append({'kind': 'stats'})
@@ -177,6 +178,10 @@ def retrieve(question: str, store, user_id=None):
         for row in _match_knowledge(question, _knowledge_rows(store)):
             blocks.append(_card_block(row))
             refs.append({'kind': 'species', 'name': row['name']})
+    if user_id is not None and not is_global:
+        profile = store.get_orchard_profile(user_id)
+        if profile.get('configured') or (weather_context and weather_context.strip()):
+            blocks.append(format_orchard_context_block(profile, weather_context))
     return blocks, refs
 
 
