@@ -1,17 +1,12 @@
 // 视频工作区控制器:已选视频/上传/启停/播放路径,模块级单例。
 // 主题壳切换时组件会重建,但这里的响应式状态与进行中的上传/请求不受影响。
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import type { useOrchard } from '../../store'
 
 type Store = ReturnType<typeof useOrchard>
 type VideoItem = { id: string; name: string; duration: number }
 
 const selected = ref<VideoItem | null>(null)
-export type FruitZone = [number, number, number, number]
-const zone = ref<FruitZone | null>(null)
-const editingZone = ref(false)
-const zoneOpenRequested = ref(false)
-watch(() => selected.value?.id, () => { zone.value = null; editingZone.value = false }, { flush: 'sync' })
 const uploading = ref(false)
 const percent = ref(0)
 const error = ref('')
@@ -33,7 +28,6 @@ export function useWorkspace(store: Store) {
   /** 会话级重置(登出/换账号) */
   function reset() {
     initialized = false
-    zone.value = null; editingZone.value = false; zoneOpenRequested.value = false
     selected.value = null; uploading.value = false; percent.value = 0; error.value = ''
   }
   function choose() {
@@ -70,9 +64,8 @@ export function useWorkspace(store: Store) {
     // #endif
   }
   async function start() {
-    if (editingZone.value) { error.value = '请先完成挂果区圈选，或取消调整'; return }
     store.busy = true; error.value = ''
-    try { await store.mutate('/monitor/start', 'POST', { video_id: selected.value?.id || null, fruit_zone: zone.value }) }
+    try { await store.mutate('/monitor/start', 'POST', { video_id: selected.value?.id || null }) }
     catch (e) { error.value = (e as Error).message }
     finally { store.busy = false }
   }
@@ -97,5 +90,5 @@ export function useWorkspace(store: Store) {
     return /^[0-9a-f]{16,}$/i.test(stem) ? `视频 ${stem.slice(0, 6).toUpperCase()}` : name
   })
 
-  return { selected, zone, editingZone, zoneOpenRequested, uploading, percent, error, monitor, running, sameVideo, path, displayName, init, reset, choose, start, stop, destroyPicker }
+  return { selected, uploading, percent, error, monitor, running, sameVideo, path, displayName, init, reset, choose, start, stop, destroyPicker }
 }

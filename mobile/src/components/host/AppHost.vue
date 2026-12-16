@@ -619,7 +619,13 @@ function updatePreference(key: 'confidence' | 'consecutive' | 'cooldown', value:
   border: 2px solid var(--ink-900);
   color: var(--ink-900);
   background: var(--surface-sunken);
-  font-size: 12px;
+  font-size: 11.5px;
+  height: auto;
+  min-height: 44px;
+  padding: 6px 8px;
+  line-height: 1.3;
+  white-space: normal;
+  text-align: center;
 }
 .fp-sub {
   font-size: 10.5px;

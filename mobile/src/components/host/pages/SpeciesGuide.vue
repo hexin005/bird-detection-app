@@ -20,6 +20,7 @@ const customFailed = ref<Record<string, boolean>>({})
 const captureFailed = ref<Record<string, boolean>>({})
 const openName = ref('')
 const query = ref('')
+const levelFilter = ref<'all' | GuideLevel>('all')
 
 let version = 0
 async function loadKnowledge() {
@@ -60,12 +61,22 @@ watch(() => [host.page, host.guideSpecies] as const, ([page, species]) => {
 const queryTrimmed = computed(() => query.value.trim().toLowerCase())
 const filtered = computed(() => {
   const q = queryTrimmed.value
-  if (!q) return items.value
-  return items.value.filter(s => [s.name, s.en, s.scientific_name, s.family].some(v => (v || '').toLowerCase().includes(q)))
+  return items.value.filter(s => {
+    if (levelFilter.value !== 'all' && s.level !== levelFilter.value) return false
+    if (!q) return true
+    return [s.name, s.en, s.scientific_name, s.family].some(v => (v || '').toLowerCase().includes(q))
+  })
 })
-const grouped = computed(() => (['high', 'mid', 'low'] as GuideLevel[]).map(level => ({
-  level, ...LEVEL_META[level], items: filtered.value.filter(s => s.level === level),
-})))
+const levelCounts = computed(() => ({
+  all: items.value.length,
+  high: items.value.filter(s => s.level === 'high').length,
+  mid: items.value.filter(s => s.level === 'mid').length,
+  low: items.value.filter(s => s.level === 'low').length,
+}))
+const grouped = computed(() => (['high', 'mid', 'low'] as GuideLevel[])
+  .filter(level => levelFilter.value === 'all' || level === levelFilter.value)
+  .map(level => ({ level, ...LEVEL_META[level], items: filtered.value.filter(s => s.level === level) }))
+  .filter(g => g.items.length > 0))
 const displayGroups = computed(() => queryTrimmed.value
   ? [{ level: 'all' as GuideLevel | 'all', groupTitle: `搜索结果 · ${filtered.value.length} 种`, items: filtered.value }]
   : grouped.value)
@@ -88,7 +99,8 @@ function viewAlarms(s: SpeciesKnowledge) {
 </script>
 
 <template>
-  <view class="qh-header">
+  <view class="sg-wrap" :class="{ 'is-signal': host.theme === 'signal' }">
+  <view v-if="host.theme !== 'signal'" class="qh-header">
     <view class="qh-header__brand">
       <text class="qh-page-title">鸟类知识库</text>
       <text class="qh-page-subtitle">13 种园内鸟种 · 科普档案 + 本园记录</text>
@@ -99,16 +111,23 @@ function viewAlarms(s: SpeciesKnowledge) {
 
   <view class="sg-search">
     <view class="qh-input sg-search__field">
-      <input v-model="query" type="text" placeholder="搜索名称 / 学名 / 科属" confirm-type="search"/>
+      <input v-model="query" type="text" placeholder="搜索中文名 / 英文名 / 学名 / 科属" confirm-type="search"/>
     </view>
     <view v-if="query" class="sg-search__clear" @click="query = ''">清空</view>
+  </view>
+
+  <view class="sg-filters">
+    <text class="sg-fchip" :class="{ on: levelFilter === 'all' }" @click="levelFilter = 'all'">全部 {{ levelCounts.all }}</text>
+    <text class="sg-fchip" :class="{ on: levelFilter === 'high' }" @click="levelFilter = 'high'">高危果鸟 {{ levelCounts.high }}</text>
+    <text class="sg-fchip" :class="{ on: levelFilter === 'mid' }" @click="levelFilter = 'mid'">偶发采食 {{ levelCounts.mid }}</text>
+    <text class="sg-fchip" :class="{ on: levelFilter === 'low' }" @click="levelFilter = 'low'">基本无害 {{ levelCounts.low }}</text>
   </view>
 
   <view v-if="source === 'loading'" class="sg-loading">知识库加载中…</view>
   <view v-else-if="filtered.length === 0" class="sg-empty">
     <text class="sg-empty__t">未找到相关鸟类</text>
-    <text class="sg-empty__s">试试其他名称或学名</text>
-    <view class="sg-empty__btn" @click="query = ''">清空搜索</view>
+    <text class="sg-empty__s">试试其他名称或切换危害分级</text>
+    <view class="sg-empty__btn" @click="query = ''; levelFilter = 'all'">重置筛选</view>
   </view>
   <template v-else>
     <template v-for="group in displayGroups" :key="group.level">
@@ -118,21 +137,27 @@ function viewAlarms(s: SpeciesKnowledge) {
           <view class="sg-photo" :class="{ 'sg-photo--empty': !coverOf(s) }">
             <image v-if="coverOf(s)" class="sg-img" :src="coverOf(s)" mode="aspectFill" @error="imageFailed(s)"/>
             <svg v-else width="46" height="46" viewBox="0 0 52 52" class="sg-bird"><path d="M14 38 C11 24 22 17 30 19 C32 11 42 9 46 13 L52 15 46 19 C48 28 42 37 31 38 L22 43 24 37 Z"/><circle cx="38" cy="15" r="1.6" fill="#111"/></svg>
-            <text v-if="recordsReady && s.records.total > 0" class="sg-photo__count">本园 {{ s.records.total }}</text>
+            <text v-if="recordsReady && s.records.total > 0" class="sg-photo__count">本园 {{ s.records.total }} 报</text>
+            <text v-if="host.theme === 'signal'" class="sg-photo__lv" :class="'lv-' + s.level">{{ s.level === 'high' ? '高危' : s.level === 'mid' ? '偶发' : '无害' }}</text>
             <text v-if="coverOf(s)" class="sg-photo__cap">{{ coverLabel(s) }}</text>
             <text v-else class="sg-photo__none">暂无抓拍</text>
           </view>
-          <view class="sg-card__row">
-            <text class="sg-name">{{ s.name }}</text>
-            <text class="sg-badge" :class="'sg-badge--' + s.level">{{ LEVEL_META[s.level].label }}</text>
+          <view class="sg-card__bd">
+            <view class="sg-card__row">
+              <text class="sg-name">{{ s.name }}</text>
+              <text v-if="host.theme !== 'signal'" class="sg-badge" :class="'sg-badge--' + s.level">{{ LEVEL_META[s.level].label }}</text>
+            </view>
+            <text v-if="host.theme === 'signal'" class="sg-en mono">{{ s.en }}</text>
+            <text class="sg-desc">{{ s.desc }}</text>
+            <text v-if="host.theme === 'signal'" class="sg-eco">🛡 {{ s.domestic_protection || '国家三有保护' }}</text>
           </view>
-          <text class="sg-desc">{{ s.desc }}</text>
         </view>
       </view>
     </template>
   </template>
 
   <text class="sg-note">分级与介绍为科普参考 · 封面优先使用自选照片，未设置时使用告警抓拍</text>
+  </view>
 
   <!-- 详情弹层(与数据分析页共用) -->
   <SpeciesDetailSheet
@@ -210,4 +235,33 @@ function viewAlarms(s: SpeciesKnowledge) {
 .sg-sheetfoot{display:flex;align-items:center;gap:8px;border-top:2px dashed var(--line-soft);padding:10px 11px;margin-top:10px}
 .sg-sheetfoot__his{flex:1;font-size:var(--text-xs);color:var(--ink-500)}
 .sg-sheetfoot__btn{border:2px solid var(--ink-900);background:var(--accent);color:var(--accent-fg);font-size:var(--text-sm);font-weight:700;padding:7px 11px;box-shadow:2px 2px 0 var(--shadow-ink);cursor:pointer}
+.sg-filters{display:flex;flex-wrap:wrap;gap:6px;margin:8px 14px 2px}
+.sg-fchip{font-size:10px;font-weight:800;padding:4px 9px;border:1.5px solid var(--ink-900);background:var(--surface-card);color:var(--ink-700);cursor:pointer}
+.sg-fchip.on{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+/* 青禾现代生态风（signal 专属覆盖） */
+.sg-wrap.is-signal .sg-search{margin:0 0 8px}
+.sg-wrap.is-signal .sg-search__clear{border-radius:8px;border:1.5px solid #c5d6ca;background:#ffffff;color:#4a6357}
+.sg-wrap.is-signal .sg-filters{margin:0 0 10px}
+.sg-wrap.is-signal .sg-fchip{border-radius:99px;border:1px solid #c5d6ca;background:#ffffff;color:#4a6357}
+.sg-wrap.is-signal .sg-fchip.on{background:#1b4332;border-color:#1b4332;color:#c8e858}
+.sg-wrap.is-signal .sg-gbar{margin:10px 2px 8px;color:#133124;font-weight:900}
+.sg-wrap.is-signal .sg-gbar::after{height:1px;background:#d4e0d8}
+.sg-wrap.is-signal .sg-grid{margin:0;gap:9px}
+.sg-wrap.is-signal .sg-card{border:1.5px solid #c9d8ce;border-radius:12px;box-shadow:0 2px 6px rgba(19,49,36,.05);padding:0;overflow:hidden;background:#ffffff}
+.sg-wrap.is-signal .sg-card--dim{border-style:solid;opacity:.88}
+.sg-wrap.is-signal .sg-photo{height:94px;border:none;border-bottom:1px solid #e6eee8;background:linear-gradient(155deg,#325943,#173024)}
+.sg-wrap.is-signal .sg-photo--empty{background:linear-gradient(155deg,#2a4e3b,#173024)}
+.sg-wrap.is-signal .sg-photo__count{top:7px;left:7px;right:auto;border-radius:5px;background:rgba(19,49,36,.86);color:#c8e858;padding:2px 6px;font-size:9px;letter-spacing:0}
+.sg-wrap.is-signal .sg-photo__lv{position:absolute;top:7px;right:7px;border-radius:5px;padding:2px 6px;font-size:8.5px;font-weight:900;background:#c93135;color:#ffffff}
+.sg-wrap.is-signal .sg-photo__lv.lv-mid{background:#d97706}
+.sg-wrap.is-signal .sg-photo__lv.lv-low{background:#265943}
+.sg-wrap.is-signal .sg-photo__cap{background:rgba(19,49,36,.72);font-size:8.5px;padding:2px 6px}
+.sg-wrap.is-signal .sg-photo__none{color:#b7d2c4;font-size:10px}
+.sg-wrap.is-signal .sg-card__bd{padding:8px 9px 9px;display:flex;flex-direction:column;gap:2px}
+.sg-wrap.is-signal .sg-card__row{margin-top:0;padding:0}
+.sg-wrap.is-signal .sg-name{font-size:12.5px;font-weight:900;color:#133124}
+.sg-wrap.is-signal .sg-en{font-size:9px;color:#7c9287}
+.sg-wrap.is-signal .sg-desc{font-size:9.5px;color:#4a6357;margin-top:2px;padding:0;line-height:1.38}
+.sg-wrap.is-signal .sg-eco{font-size:9px;font-weight:800;color:#265943;margin-top:3px}
+.sg-wrap.is-signal .sg-note{margin:12px 2px 6px;text-align:center;color:#7c9287}
 </style>

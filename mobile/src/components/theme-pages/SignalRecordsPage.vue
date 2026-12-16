@@ -1,25 +1,21 @@
 <script setup lang="ts">
-// C 记录页「观测时间轴」:只记鸟情发现(不含执行日志),按日分组;
-// 底部入口页内切换进视频档案(复用 VideoLibrary 的按视频/按鸟类检索)。
-// 置信度/数量等从快照 alarms 按 ref_id 补全,取不到时退化为事件文本。
+// 青禾现代生态风 · 观测档案（功能 100% 保持不变）：
+// 顶部双分段切换（观测时间轴 / 视频档案）+ 胶囊按日筛选 + 轻量统计条 + 按日归拢白卡。
 import { computed, ref, watch } from 'vue'
-import { useHost, clock } from '../host/hostContext'
+import { useHost, clock, names } from '../host/hostContext'
 import VideoLibrary from '../VideoLibrary.vue'
 import RecordsDateFilter from '../host/RecordsDateFilter.vue'
 import type { Alarm, Event } from '../../types'
 
 const host = useHost()
 const view = ref<'timeline' | 'archive'>(host.archiveTask ? 'archive' : 'timeline')
-// 告警回放等深链携带 archiveTask 进入时,自动落在档案视图
 watch(() => host.archiveTask, task => { if (task) view.value = 'archive' })
-function openArchive() { view.value = 'archive' }
-function backTimeline() { view.value = 'timeline' }
 
 type TimelineRow = { key: string; at: number; message: string; ref: string; alarm?: Alarm }
 function alarmOf(refId: string): Alarm | undefined {
   return host.s?.alarms.find(a => a.id === refId)
 }
-/** 选日后直接读取该日完整记录，避免较早日期尚未加载时误显示为空。 */
+
 const dateEvents = ref<Event[]>([])
 const dateLoading = ref(false)
 const dateEnd = ref(false)
@@ -55,7 +51,7 @@ watch(() => host.recordDate, day => {
   dateError.value = ''
   if (day) void loadDate(true)
 })
-/** 未选日使用常规时间轴，选日使用服务端当天的检测事件。 */
+
 const allRows = computed<TimelineRow[]>(() => {
   if (host.recordDate) return dateEvents.value.map(e => ({
     key: String(e.id), at: e.at, message: e.message, ref: e.ref_id, alarm: alarmOf(e.ref_id),
@@ -67,7 +63,7 @@ const allRows = computed<TimelineRow[]>(() => {
   }
   return rows
 })
-/** 初始只渲染 20 条,「加载更多 ▾」渐进 +20;当前批耗尽且还有更早时续拉 loadHistory */
+
 const visible = ref(20)
 const shownRows = computed(() => allRows.value.slice(0, visible.value))
 const dayBuckets = computed(() => {
@@ -92,7 +88,6 @@ function loadMore() {
     return
   }
   if (hasHiddenRows.value) { visible.value += 20; return }
-  // 只续拉检测事件:一次点击要么展示隐藏行、要么拉出新的鸟情行,不会空点
   if (!host.detectionEnd) { void host.run(host.loadDetectionHistory).then(() => { visible.value += 20 }) }
 }
 function openRow(ref: string, at: number) {
@@ -101,90 +96,173 @@ function openRow(ref: string, at: number) {
 </script>
 
 <template>
-  <!-- ===== 视图一:观测时间轴 ===== -->
-  <template v-if="view === 'timeline'">
-    <view class="tl-head">
-      <view class="tl-title"><text class="tl-big">观测时间轴</text><text class="tl-tag">TIMELINE</text></view>
-      <RecordsDateFilter />
+  <!-- 顶部标题 + 日期筛选 -->
+  <view class="rec-head">
+    <view>
+      <text class="rec-ttl">观测档案</text>
+      <text class="rec-sub">按日鸟情时间轴与视频档案回放</text>
     </view>
-    <view class="tl-strip">
-      <view><text class="n mono">{{ host.recordsSummary?.today_tasks ?? '—' }}</text><text class="l">今日检测</text></view>
-      <view><text class="n mono">{{ host.recordsSummary?.tasks_total ?? '—' }}</text><text class="l">累计档案</text></view>
-    </view>
+    <RecordsDateFilter v-if="view === 'timeline'" />
+  </view>
 
+  <!-- 双分段切换 -->
+  <view class="rec-seg">
+    <text :class="{ on: view === 'timeline' }" @click="view = 'timeline'">观测时间轴</text>
+    <text :class="{ on: view === 'archive' }" @click="view = 'archive'">
+      视频档案<text v-if="host.recordsSummary?.tasks_total != null"> ({{ host.recordsSummary.tasks_total }})</text>
+    </text>
+  </view>
+
+  <!-- 轻量汇总条 -->
+  <view class="rec-sum">
+    <view class="rec-sum__cell">
+      <text class="l">今日监测</text>
+      <text class="v mono">{{ host.recordsSummary ? `${host.recordsSummary.today_tasks} 场 · ${host.recordsSummary.today_birds} 只` : '—' }}</text>
+    </view>
+    <view class="rec-sum__cell">
+      <text class="l">累计归档</text>
+      <text class="v mono">{{ host.recordsSummary ? `${host.recordsSummary.tasks_total} 场 · ${host.recordsSummary.birds_total} 只` : '—' }}</text>
+    </view>
+  </view>
+
+  <!-- 视图一：按日时间轴 -->
+  <template v-if="view === 'timeline'">
     <template v-for="d in dayBuckets" :key="d.label">
-      <view class="tl-day" :class="{ grey: !d.today }"><i class="sq"/><text class="d">{{ d.label }}</text><i class="ln"/><text class="n2">{{ d.rows.length }} 次发现</text></view>
-      <view class="tl-list">
-        <view v-for="r in d.rows" :key="r.key" class="tl-ev" @click="openRow(r.ref, r.at)">
-          <view class="r1">
-            <text class="sp">{{ r.alarm ? r.alarm.species : '鸟类发现' }}</text>
-            <text v-if="r.alarm" class="x mono">×{{ r.alarm.count }}</text>
-            <i class="play">▶</i>
+      <view class="rec-day">
+        <text class="b">{{ d.label }}</text>
+        <text class="s">共 {{ d.rows.length }} 条鸟情发现</text>
+      </view>
+      <view class="rec-card">
+        <view v-for="r in d.rows" :key="r.key" class="rec-row" @click="openRow(r.ref, r.at)">
+          <text class="rec-time mono">{{ clock(r.at) }}</text>
+          <view class="rec-mid">
+            <text class="rec-t">{{ r.alarm ? `监测到 ${r.alarm.species} ×${r.alarm.count}` : r.message }}</text>
+            <text class="rec-m mono">
+              {{ r.alarm ? `${r.alarm.site} · 置信 ${Math.round(r.alarm.confidence * 100)}% · 片段 ${r.alarm.video_time.toFixed(1)}s` : '点击查看事件详情' }}
+            </text>
           </view>
-          <text v-if="!r.alarm" class="msg">{{ r.message }}</text>
-          <view class="meta"><text class="mono">{{ clock(r.at) }}</text><text v-if="r.alarm">{{ r.alarm.site }}</text><text v-if="r.alarm">片段 {{ r.alarm.video_time.toFixed(1) }} 秒起</text></view>
-          <view v-if="r.alarm" class="conf"><view class="track"><i :style="{ width: Math.round(r.alarm.confidence * 100) + '%' }"/></view><text class="mono cv">{{ Math.round(r.alarm.confidence * 100) }}%</text></view>
+          <text class="rec-st" :class="{ hot: r.alarm?.status === 'new' }">
+            {{ r.alarm ? names(r.alarm.status) : '详情' }} ›
+          </text>
         </view>
       </view>
     </template>
-    <view v-if="!allRows.length && !dateLoading && !dateError" class="tl-empty"><text class="qh-note">{{ host.recordDate ? '该日暂无鸟情发现 · 点右上挂绳「清除筛选」查看全部' : '暂无鸟情发现 · 开始观测后按日记录在这里' }}</text></view>
-    <view v-if="dateLoading || dateError" class="tl-empty"><text class="qh-note">{{ dateLoading ? '正在读取该日记录…' : `读取失败：${dateError}` }}</text></view>
-    <button v-if="canLoadMore" class="qh-btn qh-btn--secondary qh-btn--sm tl-more" :disabled="host.store.busy || dateLoading" @click="loadMore">{{ dateError ? '重试加载' : '加载更多 ▾' }}</button>
 
-    <view class="tl-librow" @click="openArchive"><text>打开视频档案<text v-if="host.recordsSummary?.tasks_total != null"> · {{ host.recordsSummary.tasks_total }} 卷</text></text><text class="sub">按视频 / 按鸟类检索 ›</text></view>
-    <text class="tl-note">时间轴只记鸟情发现，驱离操作以信号台播报为准 · 点卡片回看检测片段</text>
+    <view v-if="!allRows.length && !dateLoading && !dateError" class="rec-empty">
+      <text class="t">{{ host.recordDate ? '该日暂无鸟情发现' : '暂无鸟情发现记录' }}</text>
+      <text class="s">{{ host.recordDate ? '点右上角日期胶囊清除筛选即可查看全部' : '从监控页开始检测后，鸟情发现将按日自动归档在此' }}</text>
+    </view>
+    <text v-if="dateLoading || dateError" class="rec-note">{{ dateLoading ? '正在读取该日记录…' : `读取失败：${dateError}` }}</text>
+    <button v-if="canLoadMore" class="qh-btn qh-btn--secondary rec-more" :disabled="host.store.busy || dateLoading" @click="loadMore">
+      {{ dateError ? '重试加载' : '加载更多 ▾' }}
+    </button>
+    <text class="rec-note">点击条目查详情与回放 · 切至「视频档案」按录像与鸟类浏览</text>
   </template>
 
-  <!-- ===== 视图二:视频档案(页内切换,复用 VideoLibrary) ===== -->
+  <!-- 视图二：视频档案（复用 VideoLibrary） -->
   <template v-else>
-    <view class="tl-backrow" @click="backTimeline"><text class="bk">◂ 返回时间轴</text><text class="sub2">视频档案<text v-if="host.recordsSummary?.tasks_total != null"> · {{ host.recordsSummary.tasks_total }} 卷</text></text></view>
     <VideoLibrary :key="host.archiveNonce" :initial-task="host.archiveTask" :initial-time="host.archiveTime" />
   </template>
 </template>
 
 <style scoped>
-/* ===== 头部 ===== */
-.tl-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:14px 16px 10px}
-.tl-title{display:flex;align-items:center;gap:8px}
-.tl-big{font-size:19px;font-weight:900;letter-spacing:3px;color:var(--ink-900)}
-.tl-tag{background:#c8e858;border:2px solid #163327;color:#0f291e;font-size:9px;font-weight:900;letter-spacing:2px;padding:3px 8px;box-shadow:2px 2px 0 var(--shadow-ink)}
-/* 统计带 */
-.tl-strip{display:flex;border:2px solid var(--ink-900);background:var(--surface-card);margin:0 14px}
-.tl-strip>view{flex:1;text-align:center;padding:9px 0 8px;border-right:2px solid var(--ink-900);display:flex;flex-direction:column;gap:2px}
-.tl-strip>view:last-child{border-right:0}
-.tl-strip .n{font-size:19px;font-weight:700;color:var(--ink-900)}
-.tl-strip .l{font-size:8.5px;letter-spacing:2px;color:var(--ink-400);font-weight:700}
-/* 日分隔 */
-.tl-day{display:flex;align-items:center;gap:8px;margin:16px 14px 10px}
-.tl-day .sq{width:14px;height:14px;background:#1b4332;border:2px solid #163327}
-.tl-day.grey .sq{background:var(--surface-card)}
-.tl-day .d{font-size:12px;font-weight:900;letter-spacing:2px;color:var(--ink-900);white-space:nowrap}
-.tl-day .ln{flex:1;height:2px;background:var(--ink-900)}
-.tl-day .n2{font-size:9px;color:var(--ink-400);white-space:nowrap}
-/* 时间轴:胶片孔 + 事件卡 */
-.tl-list{position:relative;margin:0 14px;padding-left:26px}
-.tl-list::before{content:'';position:absolute;left:8px;top:2px;bottom:2px;width:8px;
-  background-image:repeating-linear-gradient(180deg,var(--surface-canvas) 0 10px,var(--ink-900) 10px 14px);border:2px solid var(--ink-900)}
-.tl-ev{position:relative;border:2px solid var(--ink-900);background:var(--surface-card);box-shadow:3px 3px 0 var(--shadow-ink);margin-bottom:10px;padding:9px 11px;cursor:pointer}
-.tl-ev::before{content:'';position:absolute;left:-24px;top:14px;width:10px;height:10px;background:#c8e858;border:2px solid #163327}
-.tl-ev .r1{display:flex;align-items:center;gap:8px;min-width:0}
-.tl-ev .sp{font-size:13px;font-weight:900;color:var(--ink-900);overflow-wrap:anywhere;min-width:0}
-.tl-ev .x{font-size:10px;font-weight:900;background:#1b4332;color:#c8e858;padding:1px 6px;flex-shrink:0}
-.tl-ev .play{margin-left:auto;width:24px;height:24px;flex-shrink:0;background:#1b4332;color:#c8e858;display:flex;align-items:center;justify-content:center;font-size:10px;font-style:normal}
-.tl-ev .msg{display:block;font-size:10.5px;color:var(--ink-700);margin-top:4px}
-.tl-ev .meta{display:flex;gap:8px;margin-top:5px;font-size:8.5px;color:var(--ink-400);flex-wrap:wrap}
-.tl-ev .conf{display:flex;align-items:center;gap:5px;margin-top:7px}
-.tl-ev .track{flex:1;height:8px;border:2px solid #163327;background:var(--surface-card)}
-.tl-ev .track i{display:block;height:100%;background:#1b4332}
-.tl-ev .cv{font-size:9px;font-weight:700;color:var(--ink-900)}
-.tl-empty{padding:26px 0 6px;text-align:center}
-.tl-more{width:calc(100% - 28px);margin:2px 14px 6px}
-/* 底部档案入口 */
-.tl-librow{display:flex;align-items:center;justify-content:space-between;gap:8px;border:2px solid #163327;background:#1b4332;color:#c8e858;margin:14px 14px 8px;padding:11px 12px;font-size:12.5px;font-weight:900;letter-spacing:2px;cursor:pointer;box-shadow:3px 3px 0 var(--shadow-ink)}
-.tl-librow .sub{font-size:9px;color:#b9d2c5;letter-spacing:1px;font-weight:700;white-space:nowrap}
-.tl-note{display:block;font-size:9px;color:var(--ink-400);text-align:center;margin:2px 14px 12px;line-height:1.7}
-/* 档案视图返回行 */
-.tl-backrow{display:flex;align-items:center;gap:8px;margin:12px 14px 2px}
-.tl-backrow .bk{border:2px solid var(--ink-900);background:var(--surface-card);padding:4px 9px;font-size:11px;font-weight:900;letter-spacing:1px;color:var(--ink-900);box-shadow:2px 2px 0 var(--shadow-ink);cursor:pointer}
-.tl-backrow .sub2{font-size:10px;color:var(--ink-400);font-weight:700;letter-spacing:1px}
+.rec-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 2px 2px 2px; }
+.rec-head > view { display: flex; flex-direction: column; gap: 2px; }
+.rec-ttl { font-size: 16px; font-weight: 900; color: #133124; }
+.rec-sub { font-size: 10.5px; color: #6f877b; }
+
+.rec-seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  background: #dde8df;
+  border-radius: 10px;
+  border: 1px solid #c5d6c9;
+}
+.rec-seg > text {
+  height: 32px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 900;
+  color: #4a6357;
+  cursor: pointer;
+}
+.rec-seg > text.on { background: #1b4332; color: #c8e858; }
+
+.rec-sum {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: #ffffff;
+  border: 1.5px solid #c9d8ce;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 2px 6px rgba(19, 49, 36, 0.04);
+}
+.rec-sum__cell {
+  padding: 9px 11px;
+  border-right: 1px solid #e6eee8;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+}
+.rec-sum__cell:last-child { border-right: none; }
+.rec-sum__cell .l { font-size: 10.5px; font-weight: 700; color: #5c7569; }
+.rec-sum__cell .v { font-size: 12px; font-weight: 900; color: #133124; }
+
+.rec-day { display: flex; justify-content: space-between; align-items: center; padding: 4px 2px 0; }
+.rec-day .b { font-size: 12px; font-weight: 900; color: #133124; }
+.rec-day .s { font-size: 10px; color: #7c9287; }
+
+.rec-card {
+  background: #ffffff;
+  border: 1.5px solid #c9d8ce;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(19, 49, 36, 0.05);
+  overflow: hidden;
+}
+.rec-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid #eaf1ec;
+  cursor: pointer;
+}
+.rec-row:last-child { border-bottom: none; }
+.rec-time {
+  width: 46px;
+  padding: 4px 0;
+  border-radius: 6px;
+  background: #edf3ec;
+  color: #1b4332;
+  font-size: 10.5px;
+  font-weight: 900;
+  text-align: center;
+  flex-shrink: 0;
+}
+.rec-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rec-t { font-size: 12px; font-weight: 900; color: #162920; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-m { font-size: 9.5px; color: #7c9287; }
+.rec-st { font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 99px; background: #e9f5ec; color: #1b4332; flex-shrink: 0; }
+.rec-st.hot { background: #fef2f2; color: #c93135; }
+
+.rec-empty {
+  background: #fff;
+  border: 1.5px dashed #c5d6ca;
+  border-radius: 12px;
+  padding: 22px 14px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.rec-empty .t { font-size: 13px; font-weight: 900; color: #133124; }
+.rec-empty .s { font-size: 10.5px; color: #6f877b; }
+.rec-more { width: 100%; }
+.rec-note { display: block; text-align: center; font-size: 9.5px; color: #7c9287; padding: 4px 4px 8px; line-height: 1.5; }
 </style>

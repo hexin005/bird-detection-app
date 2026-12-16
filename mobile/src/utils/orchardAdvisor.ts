@@ -60,7 +60,6 @@ export type OrchardQuickAction =
       }
     }
   | { kind: 'threshold'; label: string; threshold: number }
-  | { kind: 'roi'; label: string }
 
 export type DayOutlook = {
   date: string
@@ -359,9 +358,6 @@ export function evaluateOrchardStrategy(params: {
       farmingTips.push(`今日高温（${Math.round(temp!)}°C），鸟类避开正午改在清晨 05:30–08:30 突袭；同时注意清晨补水防日灼。`)
     } else {
       farmingTips.push(`定期分批采收向阳成熟果，同步巡查防鸟网边角与果袋破损，减少气味招鸟。`)
-    }
-    if (quickActions.length < 2) {
-      quickActions.push({ kind: 'roi', label: '圈选挂果区防误报' })
     }
   } else {
     // young 幼果期

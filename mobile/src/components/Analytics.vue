@@ -454,7 +454,7 @@ function onPieBg() { selectedSlice.value = null }
               </view>
             </view>
             <text v-else class="cap empty">本范围没有告警物种记录。</text>
-            <text v-if="rankRows.length" class="cap">点击条形查看鸟类详情 · 头名挂警示纹</text>
+            <text v-if="rankRows.length" class="cap">点击条形查看鸟类详情 · 高危果鸟标红</text>
           </view>
         </view>
 
@@ -569,16 +569,11 @@ function onPieBg() { selectedSlice.value = null }
                     :disabled="applyingThreshold || host.store.busy"
                     @click="applyThreshold(row.suggested_threshold!)"
                   >✦ 一键应用建议阈值（{{ row.suggested_threshold.toFixed(2) }}）</button>
-                  <button
-                    v-else-if="row.action_kind === 'roi' || row.top_reason === 'outside_zone'"
-                    class="fp-apply"
-                    @click="host.openFruitZoneSetup()"
-                  >✦ 去圈选挂果区</button>
                 </view>
               </view>
             </template>
             <text v-else class="cap empty">暂无误报标记 — 在告警页或告警详情点击「误报」，系统将按物种统计误报率并自动生成优化建议。</text>
-            <text class="cap">规则：视觉误报按「误报均置信 + 0.05」对齐 0.05 档位（封顶 0.85）；「不在挂果区」优先引导圈选挂果区防漏检 · 任意账号均可独立保存本人阈值。</text>
+            <text class="cap">规则：视觉误报按「误报均置信 + 0.05」对齐 0.05 档位（封顶 0.85）；画面边缘/非目标区误报建议微调机位视角而非拉高阈值 · 任意账号均可独立保存本人阈值。</text>
           </view>
         </view>
       </template>
@@ -721,11 +716,10 @@ function onPieBg() { selectedSlice.value = null }
             </view>
             <text class="fp-adv">{{ row.advice }}</text>
             <button v-if="row.suggested_threshold != null" class="fp-apply" :disabled="applyingThreshold || host.store.busy" @click="applyThreshold(row.suggested_threshold!)">一键应用阈值 {{ row.suggested_threshold.toFixed(2) }}</button>
-            <button v-else-if="row.action_kind === 'roi' || row.top_reason === 'outside_zone'" class="fp-apply" @click="host.openFruitZoneSetup()">去圈选挂果区</button>
           </view>
         </view>
       </template>
-      <text v-else class="qh-an-sub">在告警页标记「误报」后，此处自动生成按物种阈值或挂果区优化建议</text>
+      <text v-else class="qh-an-sub">在告警页标记「误报」后，此处自动生成按物种置信度阈值优化建议</text>
     </view>
   </view>
   </template>
@@ -763,118 +757,112 @@ function onPieBg() { selectedSlice.value = null }
 </template>
 
 <style scoped>
-/* 导出入口:B 走 1-bit 硬边; 青禾主主题用深林绿+青柠 */
-.qh-an-export.is-signal{background:#1b4332;color:#c8e858;border-color:#163327;font-weight:900;letter-spacing:1px}
-.qh-an-foot{display:block;padding:8px 14px 18px;color:var(--ink-500)}
-.qh-an-export.is-signal:active{transform:translate(1px,1px);box-shadow:1px 1px 0 var(--shadow-ink)}
-/* ============ 青禾鸟情统计板 ============ */
-.sgb{display:flex;flex-direction:column;color:var(--ink-900)}
-.sgb-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 14px 8px}
-.sgb-head .hl{display:flex;align-items:center;gap:8px}
-.sgb-head .ttl{font-size:19px;font-weight:900;letter-spacing:2px;color:#163327}
-.sgb-head .tag{background:#c8e858;border:2px solid #163327;color:#0f291e;font-size:9px;font-weight:900;letter-spacing:2px;padding:3px 8px;box-shadow:2px 2px 0 var(--shadow-ink)}
-.sgb-head .vol{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
-.sgb-head .vol text{font-size:9px;color:var(--ink-400);letter-spacing:1px}
-.sgb-ranges{display:flex;gap:8px;margin:0 14px 12px}
-.sgb-ranges text{flex:1;text-align:center;border:2px solid #163327;background:var(--surface-card);font-size:11px;font-weight:800;padding:7px 0;box-shadow:2px 2px 0 var(--shadow-ink);cursor:pointer}
+/* 导出入口:B 走 1-bit 硬边; 青禾主主题走现代圆角胶囊 */
+.qh-an-export.is-signal{background:#1b4332;color:#c8e858;border:none;border-radius:8px;font-weight:900;letter-spacing:.5px;box-shadow:none}
+.qh-an-foot{display:block;padding:8px 14px 18px;color:var(--ink-400)}
+.qh-an-export.is-signal:active{opacity:.9}
+/* ============ 青禾现代生态风 · 数据分析 ============ */
+.sgb{display:flex;flex-direction:column;gap:10px;color:var(--ink-900)}
+.sgb-head{display:none}
+.sgb-ranges{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;background:#dde8df;border:1px solid #c5d6c9;border-radius:10px}
+.sgb-ranges text{height:30px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:900;color:#4a6357;cursor:pointer}
 .sgb-ranges text.on{background:#1b4332;color:#c8e858}
-.sgb-note{margin:4px 14px;border:2px solid #163327;background:var(--surface-card);padding:10px 12px;font-size:11px;color:var(--ink-700)}
+.sgb-note{border:1.5px solid #c9d8ce;border-radius:12px;background:#ffffff;padding:10px 12px;font-size:11px;color:var(--ink-700)}
 .sgb-note.err{color:#c93135;font-weight:700}
 .sgb-note .retry{text-decoration:underline;cursor:pointer}
-/* 翻牌数板 */
-.sgb-flips{display:flex;flex-wrap:wrap;gap:8px;margin:0 14px}
-.sgb-flips .flip{width:calc(50% - 4px);background:#163327;color:#c8e858;padding:10px 0 8px;text-align:center;position:relative}
-.sgb-flips .flip::before{content:'';position:absolute;inset:3px;border:1px solid rgba(200,232,88,.38);pointer-events:none}
-.sgb-flips .flip b{font-size:26px;font-weight:700;line-height:1.1}
+/* 轻量 4 列浅底 KPI 条（替代厚重黑绿翻牌） */
+.sgb-flips{display:grid;grid-template-columns:repeat(4,1fr);background:#ffffff;border:1.5px solid #c9d8ce;border-radius:12px;box-shadow:0 2px 8px rgba(19,49,36,.05);overflow:hidden}
+.sgb-flips .flip{padding:10px 4px;text-align:center;border-right:1px solid #eaf1ec}
+.sgb-flips .flip:last-child{border-right:none}
+.sgb-flips .flip b{font-size:16px;font-weight:900;line-height:1.2;color:#133124}
 .sgb-flips .flip b.small{font-size:12px}
-.sgb-flips .flip span{display:block;font-size:8.5px;letter-spacing:2px;color:#b9d2c5;margin-top:3px;font-weight:700}
-/* 图表窗口 */
-.sgb-win{border:2px solid #163327;background:var(--surface-card);box-shadow:3px 4px 0 var(--shadow-ink);margin:12px 14px 0}
-.sgb-win .tbar{height:22px;background:var(--surface-card);border-bottom:2px solid #163327;display:flex;align-items:center;gap:6px;padding:0 8px}
-.sgb-win .tbar .sq{width:10px;height:10px;border:2px solid #163327;background:#c8e858;flex-shrink:0}
-.sgb-win .tbar .t{font-size:10px;font-weight:900;letter-spacing:1px;background:#1b4332;color:#c8e858;padding:1px 8px;white-space:nowrap}
-.sgb-win .tbar .sub{margin-left:auto;font-size:8px;color:var(--ink-400);letter-spacing:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sgb-win .bd{padding:10px}
-.sgb-win .cap{font-size:9px;color:var(--ink-400);margin-top:6px;line-height:1.5}
-.sgb-win .cap.empty{color:var(--ink-400);padding:14px 2px 8px}
+.sgb-flips .flip span{display:block;font-size:9px;color:#7c9287;margin-top:3px;font-weight:700}
+/* 现代生态风图表白卡 */
+.sgb-win{border:1.5px solid #c9d8ce;border-radius:12px;background:#ffffff;box-shadow:0 2px 8px rgba(19,49,36,.05);overflow:hidden}
+.sgb-win .tbar{background:#f8fbf8;border-bottom:1px solid #e6eee8;display:flex;align-items:center;gap:6px;padding:9px 12px}
+.sgb-win .tbar .sq{display:none}
+.sgb-win .tbar .t{font-size:12px;font-weight:900;color:#133124;white-space:nowrap}
+.sgb-win .tbar .sub{margin-left:auto;font-size:10px;color:#7c9287;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sgb-win .bd{padding:10px 12px}
+.sgb-win .cap{font-size:9.5px;color:#6f877b;margin-top:6px;line-height:1.5}
+.sgb-win .cap.empty{color:#7c9287;padding:10px 2px 4px}
 /* 折线 */
 .linewrap svg{display:block;width:100%;height:auto}
-.linewrap .grid{stroke:#c3d0c7;stroke-width:1;stroke-dasharray:3 3}
-.linewrap .area{fill:rgba(200,232,88,.24)}
-.linewrap .ln{fill:none;stroke:#1b4332;stroke-width:2.5}
+.linewrap .grid{stroke:#d7e3db;stroke-width:1;stroke-dasharray:3 3}
+.linewrap .area{fill:rgba(200,232,88,.28)}
+.linewrap .ln{fill:none;stroke:#1b4332;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
 .linewrap .mk{cursor:pointer;transition:transform .12s;transform-box:fill-box;transform-origin:center}
-.linewrap .mk:hover{transform:scale(1.8)}
-.linewrap .mk.hot:hover{transform:scale(1.35)}
-.linewrap .dates{display:flex;justify-content:space-between;font-size:7.5px;color:var(--ink-400);margin-top:3px;font-weight:700;min-height:10px}
-/* 物种排行 */
-.rank{display:flex;flex-direction:column;gap:8px}
-.rank .row{display:flex;align-items:center;gap:8px;padding:3px 4px;margin:-3px -4px;transition:background .12s}
+.linewrap .mk:hover{transform:scale(1.6)}
+.linewrap .mk.hot:hover{transform:scale(1.3)}
+.linewrap .dates{display:flex;justify-content:space-between;font-size:8.5px;color:#7c9287;margin-top:3px;font-weight:700;min-height:10px}
+/* 物种排行（圆角进度条） */
+.rank{display:flex;flex-direction:column;gap:9px}
+.rank .row{display:flex;align-items:center;gap:8px;padding:4px 6px;margin:-4px -6px;border-radius:8px;transition:background .12s}
 .rank .row.clickable{cursor:pointer}
-.rank .row:hover{background:var(--surface-sunken);outline:2px solid #163327;outline-offset:-2px}
-.rank .nm{width:78px;font-size:11px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#163327}
+.rank .row:hover{background:#edf3ec}
+.rank .nm{width:76px;font-size:11.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#162920}
 .rank .nm .dot{color:#c93135;font-size:9px}
-.rank .track{flex:1;height:13px;border:2px solid #163327;background:var(--surface-card)}
-.rank .track i{display:block;height:100%;background:#1b4332;transition:background .12s}
+.rank .track{flex:1;height:10px;border-radius:99px;background:#e8f0ea;overflow:hidden}
+.rank .track i{display:block;height:100%;border-radius:99px;background:#1b4332;transition:background .12s}
 .rank .row:hover .track i{background:#265943}
-.rank .track i.hz{background:repeating-linear-gradient(-45deg,#c8e858 0 8px,#1b4332 8px 16px)}
-.rank .row:hover .track i.hz{background:repeating-linear-gradient(-45deg,#e09f24 0 8px,#1b4332 8px 16px)}
-.rank .v{width:34px;text-align:right;font-size:11px;color:#163327}
+.rank .track i.hz{background:linear-gradient(90deg,#1b4332,#4a8f65)}
+.rank .v{width:30px;text-align:right;font-size:11.5px;font-weight:900;color:#133124}
 /* 饼图 */
 .piewrap{display:flex;align-items:center;gap:12px}
 .pie{flex-shrink:0}
 .pie .slice{cursor:pointer;transition:opacity .16s ease}
-.pie .slice circle{transition:stroke-width .14s steps(3)}
+.pie .slice circle{transition:stroke-width .14s ease}
 .piewrap.focus .slice{opacity:.22}
 .piewrap.focus .slice.cur{opacity:1}
 .piewrap.focus .slice.cur .ink{stroke-width:37}
 .piewrap.focus .slice.cur .fill{stroke-width:33}
 .plegend{flex:1;display:flex;flex-direction:column;gap:6px;min-width:0}
-.plegend .r{display:flex;align-items:center;gap:6px;font-size:10px;font-weight:700;color:#163327;cursor:pointer}
-.plegend .r i{width:10px;height:10px;border:2px solid #163327;flex-shrink:0}
-.plegend .r b{margin-left:auto;color:#163327}
+.plegend .r{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:700;color:#162920;cursor:pointer}
+.plegend .r i{width:10px;height:10px;border-radius:3px;border:1px solid #163327;flex-shrink:0}
+.plegend .r b{margin-left:auto;color:#133124}
 /* 时段热力 */
-.heat{display:flex;gap:2px}
-.heat i{flex:1;height:20px;border:1px solid #163327;background:var(--surface-card);cursor:pointer;transition:transform .1s}
-.heat i:hover{transform:scale(1.18);outline:2px solid #c93135;outline-offset:1px}
-.heat i.l1{background:#d9edb0}
-.heat i.l2{background:#e09f24}
-.heat i.l3{background:#c93135}
+.heat{display:flex;gap:3px}
+.heat i{flex:1;height:20px;border-radius:4px;border:1px solid #d7e3db;background:#f7faf7;cursor:pointer;transition:transform .1s}
+.heat i:hover{transform:scale(1.15);border-color:#c93135}
+.heat i.l1{background:#d9edb0;border-color:#b8d97c}
+.heat i.l2{background:#f59e0b;border-color:#d97706}
+.heat i.l3{background:#c93135;border-color:#991b1b}
 .heat i.picked{outline:2px solid #c93135;outline-offset:1px}
-.heatx{display:flex;justify-content:space-between;font-size:7.5px;color:var(--ink-400);margin-top:3px;font-weight:700}
+.heatx{display:flex;justify-content:space-between;font-size:8.5px;color:#7c9287;margin-top:4px;font-weight:700}
 /* 驱离执行读数 */
-.gauge{display:flex;align-items:center;gap:12px}
-.gauge .num b{font-size:30px;font-weight:700;color:var(--ink-900)}
-.gauge .num span{display:block;font-size:8.5px;color:var(--ink-400);letter-spacing:2px;margin-top:2px}
-.gauge .mini{flex:1;display:flex;flex-direction:column;gap:5px;min-width:0}
-.gauge .mini .r{display:flex;justify-content:space-between;gap:6px;font-size:9.5px;border-bottom:1px solid var(--ink-300);padding-bottom:3px;color:var(--ink-700)}
-.gauge .mini .r.last{border-bottom:0}
-.gauge .mini .r b{font-weight:700;color:var(--ink-900);text-align:right}
+.gauge{display:flex;align-items:center;gap:14px}
+.gauge .num b{font-size:28px;font-weight:900;color:#133124}
+.gauge .num span{display:block;font-size:9.5px;color:#7c9287;margin-top:2px;font-weight:700}
+.gauge .mini{flex:1;display:flex;flex-direction:column;gap:6px;min-width:0}
+.gauge .mini .r{display:flex;justify-content:space-between;gap:6px;font-size:10.5px;border-bottom:1px solid #eaf1ec;padding-bottom:4px;color:#4a6357}
+.gauge .mini .r.last{border-bottom:0;padding-bottom:0}
+.gauge .mini .r b{font-weight:800;color:#133124;text-align:right}
 /* 驱离前后鸟数对照 */
 .cmp-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:9px}
-.cmp-kpi{border:1.5px solid var(--ink-900);background:var(--surface-sunken);padding:6px 4px;text-align:center}
-.cmp-kpi .n{display:block;font-size:13.5px;font-weight:900;color:var(--ink-900)}
-.cmp-kpi .k{display:block;font-size:8.5px;color:var(--ink-500);margin-top:2px;font-weight:700}
+.cmp-kpi{border-radius:8px;background:#edf3ec;padding:7px 4px;text-align:center}
+.cmp-kpi .n{display:block;font-size:13.5px;font-weight:900;color:#133124}
+.cmp-kpi .k{display:block;font-size:9px;color:#6f877b;margin-top:2px;font-weight:700}
 .cmp-list{display:flex;flex-direction:column;gap:6px}
-.cmp-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 8px;border:1.5px solid var(--ink-900);background:var(--surface-card);cursor:pointer}
+.cmp-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid #d7e4db;border-radius:9px;background:#f8fbf8;cursor:pointer}
 .cmp-l{min-width:0;display:flex;flex-direction:column;gap:2px}
-.cmp-sp{font-size:11.5px;font-weight:900;color:var(--ink-900)}
-.cmp-mode{font-size:9px;background:var(--accent);color:var(--accent-fg);padding:0 5px;margin-left:4px;font-weight:800}
-.cmp-meta{font-size:8.5px;color:var(--ink-400)}
+.cmp-sp{font-size:11.5px;font-weight:900;color:#133124}
+.cmp-mode{font-size:9px;border-radius:4px;background:#1b4332;color:#c8e858;padding:1px 5px;margin-left:4px;font-weight:800}
+.cmp-meta{font-size:9px;color:#7c9287}
 .cmp-r{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex-shrink:0}
-.cmp-val{font-size:12px;font-weight:900;color:var(--ink-900)}
-.cmp-tag{font-size:8.5px;font-weight:900;padding:1px 5px;border:1px solid var(--ink-900);background:#fef7e6;color:#8c5a00}
-.cmp-tag.ok{background:#c8e858;color:#0f291e}
-.cmp-na{font-size:9px;color:var(--ink-400)}
+.cmp-val{font-size:12px;font-weight:900;color:#133124}
+.cmp-tag{font-size:9px;font-weight:900;padding:1px 7px;border-radius:99px;background:#fffbeb;color:#b45309}
+.cmp-tag.ok{background:#e9f5ec;color:#1b4332}
+.cmp-na{font-size:9.5px;color:#7c9287}
 /* 误报反馈闭环 */
 .fp-chips{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
-.fp-chip{font-size:9px;font-weight:800;padding:2px 6px;border:1.5px solid var(--ink-900);background:var(--surface-sunken);color:var(--ink-900)}
+.fp-chip{font-size:9.5px;font-weight:800;padding:3px 8px;border-radius:99px;background:#edf3ec;color:#355043}
 .fp-list{display:flex;flex-direction:column;gap:8px}
-.fp-row{border:1.5px solid var(--ink-900);background:var(--surface-sunken);padding:8px 9px;display:flex;flex-direction:column;gap:5px}
+.fp-row{border:1px solid #d7e4db;border-radius:9px;background:#f8fbf8;padding:9px 10px;display:flex;flex-direction:column;gap:5px}
 .fp-hd{display:flex;justify-content:space-between;align-items:center;gap:6px}
-.fp-sp{font-size:12px;font-weight:900;color:var(--ink-900)}
-.fp-rate{font-size:9.5px;font-weight:900;color:#c93135}
-.fp-adv{font-size:10px;color:var(--ink-700);line-height:1.48}
-.fp-apply{margin-top:2px;min-height:30px;border:1.5px solid var(--ink-900);border-radius:0;background:var(--accent);color:var(--accent-fg);font-size:10.5px;font-weight:900;cursor:pointer}
+.fp-sp{font-size:12px;font-weight:900;color:#133124}
+.fp-rate{font-size:10px;font-weight:900;color:#c93135}
+.fp-adv{font-size:10.5px;color:#4a6357;line-height:1.48}
+.fp-apply{margin-top:2px;min-height:32px;border:none;border-radius:7px;background:#1b4332;color:#c8e858;font-size:10.5px;font-weight:900;cursor:pointer}
 .fp-apply[disabled]{opacity:.5;cursor:default}
 @media (prefers-reduced-motion: reduce){
   .linewrap .mk,.heat i,.pie .slice,.pie .slice circle,.rank .track i{transition:none !important}

@@ -140,7 +140,7 @@ function previewCover() {
 .sg-sec{padding:9px 11px 0}
 .sg-sec__h{display:block;font-size:var(--text-2xs);font-weight:700;letter-spacing:var(--tracking-caps);color:var(--ink-400);border-bottom:1px solid var(--line-soft);padding-bottom:2px;margin-bottom:4px}
 .sg-sec__p{display:block;font-size:var(--text-sm);color:var(--ink-800);line-height:var(--leading-normal)}
-.sg-sheetfoot{display:flex;align-items:center;gap:8px;border-top:2px dashed var(--line-soft);padding:10px 11px;margin-top:10px}
+.sg-sheetfoot{display:flex;align-items:center;gap:8px;border-top:2px dashed var(--line-soft);padding:12px 11px 22px;margin-top:10px}
 .sg-sheetfoot__his{flex:1;font-size:var(--text-xs);color:var(--ink-500)}
 .sg-sheetfoot__btn{border:2px solid var(--ink-900);background:var(--accent);color:var(--accent-fg);font-size:var(--text-sm);font-weight:700;padding:7px 11px;box-shadow:2px 2px 0 var(--shadow-ink);cursor:pointer}
 </style>

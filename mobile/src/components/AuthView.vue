@@ -130,7 +130,7 @@ function doReset() {
       </svg>
     </view>
     <text class="qh-brand__title">{{ mode === 'login' ? '青禾护果' : mode === 'register' ? '加入青禾护果' : '找回密码' }}</text>
-    <text class="qh-brand__tagline">AI 视觉识鸟 · 挂果区预警 · 声光生态驱离</text>
+    <text class="qh-brand__tagline">AI 视觉识鸟 · 气候护果农事 · 声光生态驱离</text>
     <view class="qh-brand__caps">
       <text class="qh-brand__cap is-hi">YOLOv8 识鸟</text>
       <text class="qh-brand__cap">三有护鸟分级</text>

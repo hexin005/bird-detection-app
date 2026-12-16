@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import FruitZonePicker from '../FruitZonePicker.vue'
 // 塔台监控主页 —— 1:1 复刻 docs/ui-y/a-tower.html(真实数据 + 语义事件)
 // 边界:视频内检测框由后端管线绘制进帧,本主题琥珀只作用于播放器边框/取景角/外部状态。
 import { computed } from 'vue'
@@ -46,7 +45,6 @@ function requestRepel() {
 
   <!-- PATROL 行:开始/停止检测 + 进度 -->
   <view class="twr-patrol">
-    <FruitZonePicker />
     <view class="twr-patrol-row">
       <view class="twr-patrol-tag mono">PATROL</view>
       <button class="twr-patrol-btn" :disabled="ws.uploading.value || host.store.busy || ws.monitor.value?.status === 'stopping'" @click="ws.running.value ? ws.stop() : ws.start()">

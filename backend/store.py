@@ -31,7 +31,7 @@ def display_username(email):
 class Store:
     FEEDBACK_REASONS = {
         'wrong_species': '认错鸟种',
-        'outside_zone': '不在挂果区',
+        'outside_zone': '画面边缘/非目标区',
         'blurry': '画质模糊/阴影误判',
         'non_bird': '非鸟类目标',
     }
@@ -816,7 +816,7 @@ class Store:
             action_kind = 'review'
             if top_reason == 'outside_zone':
                 action_kind = 'roi'
-                tip = f'误报率 {pct}%（{fp_n}/{total_n}），主因「{top_label}」· 属画面区域误报，不建议调高置信度（易漏检真鸟），建议开启「圈选挂果区」过滤区外目标'
+                tip = f'误报率 {pct}%（{fp_n}/{total_n}），主因「{top_label}」· 属画面边缘误报，不建议调高置信度（易漏检真鸟），建议微调摄像头机位与监控角度'
             else:
                 vconfs = info['visual_confs'] or info['confs']
                 visual_avg = round(sum(vconfs) / len(vconfs), 2)

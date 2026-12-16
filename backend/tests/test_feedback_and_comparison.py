@@ -67,7 +67,7 @@ class FeedbackAndComparisonTests(unittest.TestCase):
         dove = sp_map['珠颈斑鸠']
         self.assertEqual(dove['action_kind'], 'roi')
         self.assertIsNone(dove['suggested_threshold'])
-        self.assertIn('圈选挂果区', dove['advice'])
+        self.assertIn('机位', dove['advice'])
         self.assertIn('不建议调高置信度', dove['advice'])
 
         with self.assertRaises(Conflict):

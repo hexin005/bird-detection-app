@@ -9,11 +9,11 @@ import SpeciesGuide from '../pages/SpeciesGuide.vue'
 
 const host = useHost()
 const tabs = [
-  { id: 'monitor', label: '监控' },
-  { id: 'alarms', label: '告警' },
-  { id: 'control', label: '控制' },
-  { id: 'records', label: '记录' },
-  { id: 'me', label: '我的' },
+  { id: 'monitor', label: '监控', icon: '◉' },
+  { id: 'alarms', label: '告警', icon: '⚑' },
+  { id: 'control', label: '控制', icon: '⚡' },
+  { id: 'records', label: '记录', icon: '▤' },
+  { id: 'me', label: '我的', icon: '☺' },
 ] as const
 </script>
 
@@ -25,9 +25,10 @@ const tabs = [
         <text class="qh-menubar__back" @click="host.nav('monitor')" style="display:none"/>
         <svg width="16" height="13" viewBox="0 0 16 13" fill="none"><path d="M2 11V6L6 2h6l2 3v6h-3V8H5v3z" fill="currentColor"/><rect x="6" y="4" width="2" height="2" style="fill:var(--surface-card)"/></svg>
         <text class="qh-menubar__ttl">青禾护果</text>
-        <text class="qh-menubar__item">东区 01 号挂果区</text>
+        <text class="qh-menubar__item">东区 01</text>
         <view class="qh-menubar__right">
-          <text class="orch-online mono"><i class="orch-dot" :class="{ off: host.store.connection !== '实时连接' }"/>{{ host.store.connection === '实时连接' ? '在线' : '重连中' }}</text>
+          <text class="orch-online mono" :title="host.store.connection"><i class="orch-dot" :class="{ off: host.store.connection !== '实时连接' }"/></text>
+          <button class="sgn-3d mono" @click="host.openScene()">3D 沙盘 ▸</button>
           <button class="sgn-set" aria-label="设置" @click="host.settings">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33h.01a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51h.01a1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.01a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z" stroke="currentColor" stroke-width="1.8"/></svg>
           </button>
@@ -87,6 +88,7 @@ const tabs = [
   <view class="qh-tabbar">
     <view class="qh-tabbar__pill">
       <button v-for="t in tabs" :key="t.id" class="qh-tab" :class="{ 'is-active': host.page === t.id || (t.id === 'me' && ['me','themes','analytics','guide'].includes(host.page)) }" @click="host.nav(t.id)">
+        <text class="sgn-tab-ico">{{ t.icon }}</text>
         <text class="sgn-tab-cn">{{ t.label }}</text>
         <text v-if="t.id === 'alarms' && host.s?.counts.pending" class="qh-tab__badge">{{ host.s.counts.pending }}</text>
       </button>
@@ -95,11 +97,14 @@ const tabs = [
 </template>
 
 <style scoped>
-.sgn-tab-cn { letter-spacing:2px; }
-.orch-online { display:inline-flex; align-items:center; gap:4px; font-size:9.5px; font-weight:700; color:#c8e858; margin-right:6px; }
-.orch-dot { width:6px; height:6px; background:#c8e858; display:inline-block; }
-.orch-dot.off { background:#e09f24; }
+.sgn-tab-ico { font-size:13px; line-height:1; margin-bottom:2px; }
+.sgn-tab-cn { font-size:10px; letter-spacing:0.5px; }
+.orch-online { display:inline-flex; align-items:center; margin-right:6px; }
+.orch-dot { width:7px; height:7px; border-radius:50%; background:#c8e858; display:inline-block; box-shadow:0 0 0 2px rgba(200,232,88,.25); }
+.orch-dot.off { background:#e09f24; box-shadow:0 0 0 2px rgba(224,159,36,.25); }
+.sgn-3d { height:24px; padding:0 8px; margin-right:6px; border-radius:6px; border:1px solid rgba(200,232,88,.6); background:rgba(200,232,88,.14); color:#c8e858; font-size:10px; font-weight:800; display:inline-flex; align-items:center; cursor:pointer; }
+.sgn-3d:active { background:rgba(200,232,88,.26); }
 /* 右上角设置:青柠描边小齿轮,与 3D 沙盘按钮同族 */
-.sgn-set { width:26px; height:22px; flex-shrink:0; display:flex; align-items:center; justify-content:center; background:transparent; border:1px solid rgba(200,232,88,.75); color:#c8e858; padding:0; cursor:pointer; }
+.sgn-set { width:26px; height:24px; border-radius:6px; flex-shrink:0; display:flex; align-items:center; justify-content:center; background:transparent; border:1px solid rgba(200,232,88,.55); color:#c8e858; padding:0; cursor:pointer; }
 .sgn-set:active { background:rgba(200,232,88,.18); }
 </style>

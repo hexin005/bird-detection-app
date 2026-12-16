@@ -4,7 +4,6 @@
 import { computed, ref, watch } from 'vue'
 import { useHost, clock, modeCn, names } from './hostContext'
 import VideoPlayer from '../VideoPlayer.vue'
-import ZoneReportView from '../ZoneReportView.vue'
 import type { LibraryDetail, LibraryItem } from '../../types'
 
 const host = useHost()
@@ -121,7 +120,6 @@ watch(() => [host.page, props.nonce ?? -2] as const, ([p, nonce]) => {
           <VideoPlayer v-else-if="detail.stream_ready" :path="`media/${detail.id}/index.m3u8`" class="dr-player"/>
           <view v-else class="dr-note">{{ detail.message }}；当前没有可播放的结果视频。</view>
           <text class="dr-detail__label">本场处置线</text>
-          <ZoneReportView v-if="detail.zone_report" :report="detail.zone_report" @seek="seek = $event" />
           <view v-for="a in detail.alarms" :key="a.id" class="dr-line">
             <text class="dr-line__t">{{ clock(a.at) }}</text>
             <view class="dr-line__body">

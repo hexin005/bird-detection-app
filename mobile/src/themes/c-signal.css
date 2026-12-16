@@ -1,100 +1,559 @@
 /* ==========================================================================
-   主推主题 · 青禾生态仪器风（内部 id 沿用 signal 以兼容账号偏好持久化）
-   青禾深林绿 #1B4332 + 识鸟青柠 #C8E858 + 预警琥珀 #E09F24 + 高危珊瑚红 #C93135，
-   与 3D 果园数字沙盘视觉同源，底纹为淡绿勘测网格纸，保留硬边仪器层次感。
+   主推主题 · 青禾现代生态风（内部 id 沿用 signal 以兼容账号偏好持久化）
+   统一设计语言：青禾深林绿 #1B4332 + 识鸟青柠 #C8E858 + 珊瑚预警红 #C93135，
+   12px 圆角白卡 + 细绿边 #C9D8CE + 柔影留白 + 20px 淡绿勘测网格底纹。
+   所有规则均限定在 [data-theme="signal"] 下，不影响 1-bit 经典主题。
    ========================================================================== */
 :root[data-theme="signal"],
 [data-theme="signal"] page,
 [data-theme="signal"] {
-  --orchard-deep: #163327;
+  --orchard-deep: #133124;
   --orchard-pine: #1b4332;
   --orchard-leaf: #265943;
   --orchard-lime: #c8e858;
   --orchard-lime-soft: #eaf6be;
-  --orchard-amber: #e09f24;
-  --orchard-amber-bg: #fef7e6;
+  --orchard-amber: #b45309;
+  --orchard-amber-bg: #fffbeb;
   --orchard-red: #c93135;
-  --orchard-red-bg: #fdeeee;
+  --orchard-red-bg: #fef2f2;
 
-  --ink-900: #163327;
-  --ink-800: #163327;
-  --ink-700: #26493a;
-  --ink-600: #465c52;
-  --ink-500: #465c52;
-  --ink-400: #556b60;
-  --ink-300: #6c8076;
-  --line-strong: #163327;
-  --line: #163327;
-  --line-soft: #26493a;
+  --ink-900: #162920;
+  --ink-800: #1e352a;
+  --ink-700: #355043;
+  --ink-600: #4a6357;
+  --ink-500: #5c7569;
+  --ink-400: #6f877b;
+  --ink-300: #879d92;
+  --line-strong: #c9d8ce;
+  --line: #d4e0d8;
+  --line-soft: #e6eee8;
   --line-focus: #1b4332;
 
-  --surface-canvas: #f2f5ee;
-  --surface-card: #fbfcf9;
-  --surface-raised: #fbfcf9;
-  --surface-sunken: #e5eee8;
-  --surface-muted: #ecf2ec;
-  --surface-video: #12241b;
+  --surface-canvas: #f4f7f2;
+  --surface-card: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-sunken: #edf3ec;
+  --surface-muted: #f4f8f4;
+  --surface-video: #13281d;
   --accent: #1b4332;
   --accent-fg: #c8e858;
-  --warn-bg: #c93135;
-  --warn-fg: #ffffff;
-  --warn-line: #c93135;
+  --warn-bg: #fef2f2;
+  --warn-fg: #c93135;
+  --warn-line: #f3b5b7;
   --success-fg: #1b4332;
-  --hazard: repeating-linear-gradient(-45deg, #c8e858 0 8px, #163327 8px 16px);
+  --hazard: repeating-linear-gradient(-45deg, #c8e858 0 8px, #1b4332 8px 16px);
   --video-filter: none;
   --scanline: rgba(200, 232, 88, 0.55);
   --detect-box: #c8e858;
-  --detect-text: #0f291e;
-  --shadow-ink: rgba(22, 51, 39, 0.22);
-  --shadow-btn: 3px 3px 0 rgba(22, 51, 39, 0.22);
-  --shadow-float: 4px 4px 0 rgba(22, 51, 39, 0.24);
-  --shell-1: #dbe3d7;
-  --shell-2: #163327;
+  --detect-text: #133124;
+  --shadow-ink: rgba(19, 49, 36, 0.08);
+  --shadow-btn: 0 2px 6px rgba(19, 49, 36, 0.12);
+  --shadow-float: 0 10px 28px rgba(19, 49, 36, 0.16);
+  --shell-1: #e4ece4;
+  --shell-2: #133124;
 
-  /* 背景:淡绿勘测网格纸(24px 细网格 + 柔白绿底,清晰现代、自带农林仪器气质) */
+  /* 柔白绿勘测网格纸（20px 细网格） */
   --dither-light:
-    linear-gradient(rgba(22, 51, 39, 0.055) 1px, transparent 1px) 0 0 / 24px 24px,
-    linear-gradient(90deg, rgba(22, 51, 39, 0.055) 1px, transparent 1px) 0 0 / 24px 24px,
-    #f2f5ee;
-  --dither-dark: repeating-linear-gradient(45deg, #1b4332 0 4px, #e5eee8 4px 8px);
-  --mask-dither: rgba(15, 41, 30, 0.54);
+    linear-gradient(rgba(27, 67, 50, 0.042) 1px, transparent 1px) 0 0 / 20px 20px,
+    linear-gradient(90deg, rgba(27, 67, 50, 0.042) 1px, transparent 1px) 0 0 / 20px 20px,
+    #f4f7f2;
+  --dither-dark: repeating-linear-gradient(45deg, #1b4332 0 4px, #e9f5ec 4px 8px);
+  --mask-dither: rgba(15, 36, 26, 0.48);
 }
 
-/* 组件层对底纹设了 6px 棋盘尺寸,生态仪器风网格按自身声明铺展 */
 [data-theme="signal"] .qh-progress,
 [data-theme="signal"] .qh-me-avatar,
 [data-theme="signal"] .qh-badge--failed,
 [data-theme="signal"] .qh-tl__dot--running,
 [data-theme="signal"] .qh-birdrow__cover--empty { background-size: auto; }
 
-/* 主题选择器里的 B 缩略图保持黑白小样,不随主主题底纹联动 */
+/* 主题选择器 B 小样保持黑白 */
 [data-theme="signal"] .qh-shot-b { background: #f4f4f0; }
 [data-theme="signal"] .qh-shot-b .ln.o { background: #c8c8c2; background-size: auto; }
 
-/* ---- 青禾生态仪器风专属修饰 ---- */
-[data-theme="signal"] .qh-btn--primary { background: #1b4332; color: #c8e858; border: 2px solid #163327; box-shadow: 3px 3px 0 rgba(22, 51, 39, 0.24); }
-[data-theme="signal"] .qh-btn--primary:active { box-shadow: 1px 1px 0 rgba(22, 51, 39, 0.24); }
-[data-theme="signal"] .qh-3dbtn { background: #1b4332; color: #c8e858; border-color: #163327; }
-[data-theme="signal"] .qh-menubar { background: #163327; color: #e8f1ec; }
-[data-theme="signal"] .qh-menubar__ttl { background: #163327; color: #c8e858; letter-spacing: 1.5px; }
-[data-theme="signal"] .qh-menubar__item { color: #a7bdb2; }
-[data-theme="signal"] .qh-menubar__back { color: #c8e858; }
+/* ---- 顶部导航栏 ---- */
+[data-theme="signal"] .qh-menubar {
+  background: #1b4332;
+  color: #f3f7f4;
+  border-bottom: none;
+  padding: 0 12px;
+}
+[data-theme="signal"] .qh-menubar__ttl {
+  background: transparent;
+  color: #ffffff;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  padding: 0;
+}
+[data-theme="signal"] .qh-menubar__item { color: #b7d2c4; font-size: 10.5px; }
+[data-theme="signal"] .qh-menubar__back { color: #c8e858; font-weight: 800; }
 [data-theme="signal"] .qh-menubar__right .time { color: #e8f1ec; }
 
-/* 分段/选项/底部导航选中 = 青禾深林绿底 + 青柠高亮字 */
-[data-theme="signal"] .qh-seg__item.is-active { background: #1b4332; color: #c8e858; }
-[data-theme="signal"] .qh-duropt.is-selected { background: #1b4332; border-color: #163327; color: #c8e858; }
-[data-theme="signal"] .qh-tab.is-active { background: #1b4332; color: #c8e858; }
-[data-theme="signal"] .qh-tab__badge { background: #c93135; color: #ffffff; }
-[data-theme="signal"] .qh-tab.is-active .qh-tab__badge { background: #c8e858; color: #0f291e; }
-
-/* 弹窗顶条与进度动效 */
-[data-theme="signal"] .qh-brand__mark { background: #1b4332; color: #c8e858; border: 2.5px solid #163327; box-shadow: 4px 4px 0 rgba(22, 51, 39, 0.22); }
-[data-theme="signal"] .qh-progress__bar { transition-timing-function: steps(10, end); background: #1b4332; }
-[data-theme="signal"] .cs-switch .knob { transition: transform 120ms cubic-bezier(.34,1.3,.4,1); }
-[data-theme="signal"] .qh-devicecard { position: relative; padding-top: 20px; }
-[data-theme="signal"] .qh-devicecard::before {
-  content: ''; position: absolute; left: -2px; right: -2px; top: -2px; height: 8px;
-  background: repeating-linear-gradient(-45deg, #c8e858 0 10px, #163327 10px 20px);
-  border-bottom: 2px solid #163327;
+/* ---- 统一现代圆角卡片 / 窗口 / 输入 / 按钮 ---- */
+[data-theme="signal"] .qh-card,
+[data-theme="signal"] .qh-window {
+  background: #ffffff;
+  border: 1.5px solid #c9d8ce;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(19, 49, 36, 0.05);
+  overflow: hidden;
 }
+[data-theme="signal"] .qh-tbar {
+  background: #f8fbf8;
+  border-bottom: 1px solid #e6eee8;
+  height: auto;
+  padding: 9px 12px;
+}
+[data-theme="signal"] .qh-tbar__box { display: none; }
+[data-theme="signal"] .qh-tbar__t {
+  background: transparent;
+  color: #133124;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.3px;
+  padding: 0;
+}
+
+[data-theme="signal"] .qh-btn {
+  border-radius: 8px;
+  font-weight: 800;
+  box-shadow: none;
+}
+[data-theme="signal"] .qh-btn--primary {
+  background: #1b4332;
+  color: #c8e858;
+  border: none;
+  box-shadow: 0 2px 6px rgba(19, 49, 36, 0.14);
+}
+[data-theme="signal"] .qh-btn--primary:active { opacity: 0.92; transform: translateY(1px); }
+[data-theme="signal"] .qh-btn--secondary {
+  background: #f7faf7;
+  color: #133124;
+  border: 1.5px solid #c2d4c8;
+}
+[data-theme="signal"] .qh-btn--ghost-danger {
+  background: #fef2f2;
+  color: #c93135;
+  border: 1.5px solid #f3b5b7;
+}
+[data-theme="signal"] .qh-input {
+  border-radius: 9px;
+  border: 1.5px solid #c5d6ca;
+  background: #ffffff;
+  box-shadow: none;
+}
+[data-theme="signal"] .qh-input:focus-within { border-color: #1b4332; }
+
+/* ---- 弹窗 & 底部抽屉（告别横纹老式标题条与摇摆吊绳） ---- */
+@keyframes qhModernSheetIn {
+  from { transform: translateY(20px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@keyframes qhModernDialogIn {
+  from { transform: translateY(10px) scale(0.98); opacity: 0; }
+  to { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+:root[data-theme="signal"] .qh-sheet {
+  padding: 12px 16px 24px;
+  border-radius: 18px 18px 0 0;
+  border: 1.5px solid #c9d8ce;
+  border-bottom: none;
+  box-shadow: 0 -8px 28px rgba(19, 49, 36, 0.16);
+  background: #ffffff;
+  max-height: 85%;
+  box-sizing: border-box;
+  animation: qhModernSheetIn 180ms cubic-bezier(.2, .8, .2, 1) both;
+}
+:root[data-theme="signal"] .qh-dialog {
+  padding: 16px;
+  border-radius: 16px;
+  border: 1.5px solid #c9d8ce;
+  box-shadow: 0 14px 36px rgba(19, 49, 36, 0.2);
+  background: #ffffff;
+  max-height: 86%;
+  box-sizing: border-box;
+  animation: qhModernDialogIn 160ms cubic-bezier(.2, .8, .2, 1) both;
+}
+:root[data-theme="signal"] .qh-dialog__hang { display: none; }
+:root[data-theme="signal"] .qh-sheet__grab {
+  display: block;
+  width: 36px;
+  height: 4px;
+  border-radius: 99px;
+  background: #c9d8ce;
+  margin: 0 auto 4px;
+  flex-shrink: 0;
+}
+:root[data-theme="signal"] .qh-sheet__titlerow,
+:root[data-theme="signal"] .qh-dialog__titlerow {
+  margin: 0 0 6px 0;
+  padding: 2px 0 10px;
+  width: 100%;
+  box-sizing: border-box;
+  background: transparent;
+  border-bottom: 1px solid #e6eee8;
+}
+:root[data-theme="signal"] .qh-sheet__title,
+:root[data-theme="signal"] .qh-dialog__title {
+  background: transparent;
+  color: #133124;
+  padding: 0;
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.3px;
+}
+:root[data-theme="signal"] .qh-iconbtn--sm {
+  border-radius: 8px;
+  border: 1.5px solid #c9d8ce;
+  background: #f7faf7;
+  color: #355043;
+  flex-shrink: 0;
+}
+:root[data-theme="signal"] .qh-detailimg {
+  border-radius: 10px;
+  border: 1px solid #c9d8ce;
+}
+:root[data-theme="signal"] .qh-confinfo {
+  border-radius: 10px;
+  border: 1px solid #d4e0d8;
+  background: #f8fbf8;
+}
+:root[data-theme="signal"] .qh-radio {
+  border-radius: 10px;
+  border: 1.5px solid #d4e0d8;
+  background: #fbfdfb;
+}
+:root[data-theme="signal"] .qh-radio.is-selected {
+  border-color: #1b4332;
+  background: #eef6ef;
+  box-shadow: none;
+}
+:root[data-theme="signal"] .qh-infocell {
+  border-radius: 8px;
+  border: 1px solid #e2ece5;
+  background: #f8fbf8;
+}
+:root[data-theme="signal"] .eco-pill {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 9px;
+  border: 1px solid #c5d8ca;
+  background: #f2f8f3;
+  padding: 6px 10px;
+}
+:root[data-theme="signal"] .eco-pill__tag {
+  border-radius: 5px;
+  background: #1b4332;
+  color: #c8e858;
+  padding: 2px 6px;
+}
+:root[data-theme="signal"] .as-ask-btn {
+  border: 1.5px solid #1b4332;
+  border-radius: 8px;
+  color: #1b4332;
+  background: #ffffff;
+  height: auto;
+  min-height: 44px;
+  padding: 6px 8px;
+  line-height: 1.3;
+  font-size: 12px;
+}
+:root[data-theme="signal"] .fp-mark-btn {
+  border: 1.5px solid #c2d4c8;
+  border-radius: 8px;
+  background: #f4f8f4;
+  color: #133124;
+  height: auto;
+  min-height: 44px;
+  padding: 6px 8px;
+  line-height: 1.3;
+  font-size: 11px;
+  white-space: normal;
+}
+:root[data-theme="signal"] .fp-opt,
+:root[data-theme="signal"] .oc-chip,
+:root[data-theme="signal"] .oc-mbtn {
+  border-radius: 9px;
+  border: 1.5px solid #c9d8ce;
+}
+:root[data-theme="signal"] .fp-opt.is-on,
+:root[data-theme="signal"] .oc-chip.is-on,
+:root[data-theme="signal"] .oc-mbtn.is-on {
+  border-color: #1b4332;
+  background: #1b4332;
+  color: #c8e858;
+}
+:root[data-theme="signal"] .eco-card {
+  border-radius: 10px;
+  border: 1.5px solid #c5d8ca;
+  background: #f4f9f5;
+  box-shadow: none;
+}
+:root[data-theme="signal"] .eco-card__badge { border-radius: 5px; }
+:root[data-theme="signal"] .eco-card__btn { border-radius: 7px; border-color: #1b4332; color: #1b4332; }
+
+/* ---- 鸟类详情弹层 SpeciesDetailSheet（现代生态换肤） ---- */
+:root[data-theme="signal"] .sg-big {
+  border-radius: 10px;
+  border: 1px solid #c9d8ce;
+  overflow: hidden;
+}
+:root[data-theme="signal"] .sg-big__cap {
+  background: rgba(19, 49, 36, 0.82);
+  color: #f3f7f4;
+  padding: 4px 10px;
+}
+:root[data-theme="signal"] .sg-badges { padding: 10px 0 0; }
+:root[data-theme="signal"] .sg-badge {
+  border: 1px solid #c9d8ce;
+  border-radius: 99px;
+  padding: 2px 9px;
+  font-size: 10px;
+  letter-spacing: 0.4px;
+}
+:root[data-theme="signal"] .sg-badge--high {
+  border-color: #f3b5b7;
+  background: #fef2f2;
+  color: #c93135;
+}
+:root[data-theme="signal"] .sg-badge--mid {
+  border-color: #fcd34d;
+  background: #fffbeb;
+  color: #b45309;
+}
+:root[data-theme="signal"] .sg-badge--low {
+  border-color: #b7d7c2;
+  background: #eef6ef;
+  color: #1b4332;
+}
+:root[data-theme="signal"] .sg-badge--law {
+  border-color: #d4e0d8;
+  background: #f6faf6;
+  color: #4a6357;
+}
+:root[data-theme="signal"] .sg-profile { padding: 10px 0 2px; }
+:root[data-theme="signal"] .sg-profile__item {
+  border: 1px solid #e2ece5;
+  border-radius: 9px;
+  background: #f8fbf8;
+  padding: 7px 9px;
+}
+:root[data-theme="signal"] .sg-rec {
+  margin: 10px 0 0;
+  border: 1.5px solid #c9d8ce;
+  border-radius: 11px;
+  background: #f5faf6;
+  padding: 10px 11px;
+}
+:root[data-theme="signal"] .sg-rec--empty { border-style: dashed; background: #f9fbf9; }
+:root[data-theme="signal"] .sg-rec__stat { border: 1px solid #e2ece5; border-radius: 8px; }
+:root[data-theme="signal"] .sg-bars__bar { border-radius: 2px 2px 0 0; }
+:root[data-theme="signal"] .sg-sec { padding: 10px 0 0; }
+:root[data-theme="signal"] .sg-sheetfoot {
+  border-top: 1px solid #e6eee8;
+  padding: 12px 0 22px;
+  margin-top: 12px;
+}
+:root[data-theme="signal"] .sg-sheetfoot__btn {
+  border: none;
+  border-radius: 9px;
+  background: #1b4332;
+  color: #c8e858;
+  box-shadow: 0 2px 6px rgba(19, 49, 36, 0.14);
+  padding: 9px 14px;
+}
+
+/* ---- 顶部天气定位条 TopWeatherClock（圆角与面板统一） ---- */
+:root[data-theme="signal"] .twc__risk {
+  border-radius: 6px;
+  padding: 1px 6px;
+  border-width: 1px;
+}
+:root[data-theme="signal"] .twc__panel {
+  border-radius: 12px;
+  border: 1.5px solid #c9d8ce;
+  box-shadow: 0 10px 28px rgba(19, 49, 36, 0.16);
+}
+:root[data-theme="signal"] .twc__panel-head button {
+  border-radius: 6px;
+  border-color: #c9d8ce;
+  background: #f7faf7;
+  color: #355043;
+}
+:root[data-theme="signal"] .twc__forecast {
+  border-radius: 9px;
+  border: 1px solid #d4e0d8;
+  background: #f6faf6;
+}
+:root[data-theme="signal"] .twc__orchard-btn {
+  border-radius: 9px;
+  border: 1.5px solid #bfd2c5;
+}
+:root[data-theme="signal"] .twc__search {
+  border-radius: 9px;
+  border: 1.5px solid #c5d6ca;
+  overflow: hidden;
+}
+:root[data-theme="signal"] .twc__action,
+:root[data-theme="signal"] .twc__search button {
+  border-radius: 8px;
+  background: #1b4332;
+  color: #c8e858;
+}
+:root[data-theme="signal"] .twc__search button { border-radius: 0; }
+:root[data-theme="signal"] .twc__result { border-radius: 8px; border-color: #d4e0d8; }
+
+/* ---- 徽标 / 分段 / 底部导航 ---- */
+:root[data-theme="signal"] .qh-badge {
+  border-radius: 99px;
+  border: 1px solid #c9d8ce;
+  font-weight: 800;
+}
+:root[data-theme="signal"] .qh-seg {
+  border-radius: 10px;
+  border: 1px solid #c5d6c9;
+  background: #dde8df;
+  padding: 3px;
+}
+:root[data-theme="signal"] .qh-seg__item { border-radius: 7px; border: none; }
+:root[data-theme="signal"] .qh-seg__item.is-active { background: #1b4332; color: #c8e858; }
+:root[data-theme="signal"] .qh-duropt { border-radius: 8px; border: 1.5px solid #c9d8ce; }
+:root[data-theme="signal"] .qh-duropt.is-selected { background: #1b4332; border-color: #1b4332; color: #c8e858; }
+
+:root[data-theme="signal"] .qh-tabbar {
+  background: #ffffff;
+  border-top: 1.5px solid #cfddd3;
+  box-shadow: 0 -2px 10px rgba(19, 49, 36, 0.04);
+}
+:root[data-theme="signal"] .qh-tabbar__pill { border: none; background: transparent; gap: 0; }
+:root[data-theme="signal"] .qh-tab {
+  border: none !important;
+  border-top: 2.5px solid transparent !important;
+  border-radius: 0;
+  color: #7c9287;
+  background: transparent;
+}
+:root[data-theme="signal"] .qh-tab.is-active {
+  background: linear-gradient(to top, rgba(200, 232, 88, 0.28), transparent 72%);
+  color: #133124;
+  border-top-color: #1b4332 !important;
+  font-weight: 900;
+}
+:root[data-theme="signal"] .qh-tab__badge {
+  background: #c93135;
+  color: #ffffff;
+  border-radius: 99px;
+}
+:root[data-theme="signal"] .qh-tab.is-active .qh-tab__badge { background: #c93135; color: #ffffff; }
+
+/* ---- 控制页共享策略组件 ControlStrategy（现代生态风换肤，压过 scoped 权重） ---- */
+:root[data-theme="signal"] .cs-card {
+  border: 1.5px solid #c9d8ce;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(19, 49, 36, 0.05);
+  overflow: hidden;
+  background: #ffffff;
+}
+:root[data-theme="signal"] .cs-card__hd.bar {
+  border-bottom: 1px solid #e6eee8;
+  background: #f8fbf8;
+}
+:root[data-theme="signal"] .cs-rule { border-bottom: 1px solid #eaf1ec; }
+:root[data-theme="signal"] .cs-switch {
+  width: 38px;
+  height: 22px;
+  border-radius: 99px;
+  border: none;
+  background: #cbd7cf;
+}
+:root[data-theme="signal"] .cs-switch .knob {
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 140ms cubic-bezier(.34, 1.3, .4, 1);
+}
+:root[data-theme="signal"] .cs-switch.is-on { background: #1b4332; }
+:root[data-theme="signal"] .cs-switch.is-on .knob { transform: translateX(16px); background: #c8e858; }
+:root[data-theme="signal"] .cs-addbar {
+  border-top: 1px solid #e6eee8;
+  background: #f8fbf8;
+  color: #1b4332;
+}
+:root[data-theme="signal"] .cs-addform { border-top: 1px solid #e6eee8; background: #fbfdfb; }
+:root[data-theme="signal"] .cs-chip {
+  border-radius: 99px;
+  border: 1px solid #c5d6ca;
+  background: #ffffff;
+  color: #4a6357;
+}
+:root[data-theme="signal"] .cs-chip.is-on { background: #1b4332; border-color: #1b4332; color: #c8e858; }
+:root[data-theme="signal"] .cs-mini {
+  border-radius: 8px;
+  border: none;
+  background: #1b4332;
+  color: #c8e858;
+}
+:root[data-theme="signal"] .cs-mini.ghost {
+  border: 1.5px solid #c2d4c8;
+  background: #f7faf7;
+  color: #133124;
+}
+:root[data-theme="signal"] .cs-time {
+  border-radius: 9px;
+  border: 1.5px solid #c9d8ce;
+}
+:root[data-theme="signal"] .cs-time.is-on {
+  border-color: #1b4332;
+  background: #1b4332;
+  color: #c8e858;
+}
+:root[data-theme="signal"] .cs-wheel-area {
+  border-radius: 10px;
+  border: 1.5px solid #c9d8ce;
+}
+:root[data-theme="signal"] .cs-step .b {
+  border-radius: 7px;
+  border: 1.5px solid #c5d6ca;
+  background: #f7faf7;
+}
+
+/* ---- 记录页日期筛选 RecordsDateFilter（现代胶囊日历） ---- */
+:root[data-theme="signal"] .rdf__rope { display: none; }
+:root[data-theme="signal"] .rdf__tag {
+  border-radius: 99px;
+  border: 1.5px solid #bfd2c5;
+  background: #ffffff;
+  color: #133124;
+  box-shadow: 0 1px 4px rgba(19, 49, 36, 0.06);
+  padding: 4px 10px;
+}
+:root[data-theme="signal"] .rdf__tag.is-on {
+  background: #1b4332;
+  border-color: #1b4332;
+  color: #c8e858;
+}
+:root[data-theme="signal"] .rdf__cal {
+  border-radius: 12px;
+  border: 1.5px solid #c9d8ce;
+  box-shadow: 0 10px 28px rgba(19, 49, 36, 0.16);
+}
+:root[data-theme="signal"] .rdf__cell { border-radius: 7px; border-color: #e6eee8; }
+:root[data-theme="signal"] .rdf__cell.is-sel { background: #1b4332; color: #c8e858; border-color: #1b4332; }
+
+/* ---- 登录品牌徽标 & 进度条 ---- */
+:root[data-theme="signal"] .qh-brand__mark {
+  background: #1b4332;
+  color: #c8e858;
+  border: 2px solid #133124;
+  border-radius: 14px;
+  box-shadow: 0 6px 16px rgba(19, 49, 36, 0.16);
+}
+:root[data-theme="signal"] .qh-3dbtn { background: #1b4332; color: #c8e858; border-radius: 8px; border: none; }
+:root[data-theme="signal"] .qh-progress { border-radius: 99px; border: none; background: #e2ece5; }
+:root[data-theme="signal"] .qh-progress__bar { border-radius: 99px; background: #1b4332; }
+:root[data-theme="signal"] .qh-devicecard { padding-top: 12px; }
+:root[data-theme="signal"] .qh-devicecard::before { display: none; }

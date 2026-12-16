@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import FruitZonePicker from './FruitZonePicker.vue'
 import OrchardAdvisorCard from './OrchardAdvisorCard.vue'
 // B 主题视频工作区(预览批次 docs/ui-flow/monitor.html 方案):
 // 未选视频态=拍摄指引卡;检测完成态=本次汇总卡(N 种 · M 只 + 物种分布),一键进记录 / 3D 复现;
@@ -83,7 +82,6 @@ function demoStart() { ws.selected.value = null; void ws.start() }
     </button>
   </view>
 
-    <FruitZonePicker />
     <OrchardAdvisorCard />
   <!-- 上传进度 -->
   <view v-if="ws.uploading.value" class="qh-upload">

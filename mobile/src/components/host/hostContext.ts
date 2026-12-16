@@ -8,7 +8,6 @@ import { applyTheme, startupTheme, type ThemeId } from '../../theme'
 import { adviseRepel } from '../../utils/repelAdvisor'
 import { resolveOrchardMeta, type FruitId, type GrowthStageId } from '../../utils/orchardAdvisor'
 import { applyServerOrchardProfile, effectiveOrchardProfile } from '../../data/orchardContext'
-import { useWorkspace } from './useWorkspace'
 
 export type PageId = 'monitor' | 'alarms' | 'control' | 'records' | 'guide' | 'me' | 'themes' | 'analytics'
 export type RepelMode = 'acoustic' | 'infrared' | 'both'
@@ -40,7 +39,7 @@ export const modeCn: Record<RepelMode, string> = { acoustic: '声波', infrared:
 export const triggerCn: Record<string, string> = { alarm_any: '告警出现', alarm_burst: '10 分钟内 ≥3 报' }
 export const FEEDBACK_REASONS: { id: FeedbackReason; label: string; desc: string }[] = [
   { id: 'wrong_species', label: '认错鸟种', desc: '实际为其他鸟种或益鸟' },
-  { id: 'outside_zone', label: '不在挂果区', desc: '仅路过画面边缘，未靠近果实' },
+  { id: 'outside_zone', label: '画面边缘/非目标区', desc: '仅路过远景或边缘，未靠近果树' },
   { id: 'blurry', label: '画质模糊/阴影', desc: '逆光、枝叶遮挡或抖动误判' },
   { id: 'non_bird', label: '非鸟类目标', desc: '落叶、光斑或飞虫被误认' },
 ]
@@ -251,12 +250,6 @@ export function createHost() {
     modal.value = ''
     notify('本园档案已保存，护果与农事建议已更新')
   }
-  function openFruitZoneSetup() {
-    const ws = useWorkspace(store)
-    ws.zoneOpenRequested.value = true
-    nav('monitor')
-    notify('请在视频首帧上依次点选挂果区两个对角')
-  }
   function replayTaskTime(taskId: string, videoTime: number) {
     modal.value = ''; recordMode.value = 'videos'; recordDate.value = ''
     archiveTask.value = taskId; archiveTime.value = videoTime
@@ -460,7 +453,7 @@ export function createHost() {
     preferences, older, historyEnd, fetchedAlarm, fetchedCommand, theme,
     alarm, selectedAlarmRow, confirmAdvice, detailAdvice, command, pending, events, groupedEvents, remaining, offline, activeMode, tickerText, todayAlarms,
     rules, patrol, recordsSummary, alarmSpecies, guideSpecies, recordDate, assistantOpen, assistantMax,
-    run, nav, openAlarm, openFeedback, submitFeedback, applySuggestedThreshold, openFruitZoneSetup, openOrchardProfile, loadOrchardProfile, saveOrchardProfile, replayAlarm, replayTaskTime, settings, openScene, handle, execute, notify, requestIgnore, requestIgnoreMany, viewSpeciesAlarms, viewSpeciesGuide,
+    run, nav, openAlarm, openFeedback, submitFeedback, applySuggestedThreshold, openOrchardProfile, loadOrchardProfile, saveOrchardProfile, replayAlarm, replayTaskTime, settings, openScene, handle, execute, notify, requestIgnore, requestIgnoreMany, viewSpeciesAlarms, viewSpeciesGuide,
     quickRepel, loadAutomation, saveRule, removeRule, savePatrol, askAIAbout, applyAdvice, loadKnowledge, applyGentleMode, applyHabituationRotation,
     inspectEvent, loadHistory, loadDetectionHistory, detectionEnd, refreshToday, loadRecordsSummary, resetTransient, setTheme, onTokenChange,
   })

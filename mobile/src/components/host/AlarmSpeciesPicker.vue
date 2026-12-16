@@ -76,11 +76,15 @@ onMounted(() => { if (host.page === 'alarms') void load() })
 .species-filter__chip{display:inline-flex;align-items:center;flex-shrink:0;padding:4px 11px}
 .species-filter__all{align-self:flex-start;min-height:30px;margin:4px 0 8px;white-space:nowrap}
 .species-filter__chip.is-on,.species-filter__option.is-on{background:var(--ink-900);color:var(--surface-card)}
-.species-filter__count{font-size:10px}
+.species-filter__count{font-size:10px;margin-left:4px;opacity:.85}
 .species-filter__hint{display:block;font-size:9px;color:var(--ink-400);margin-top:2px}
 .species-filter__sheet{padding-bottom:12px}
 .species-filter__grid{display:flex;flex-wrap:wrap;gap:7px;padding:10px 0 2px}
 .species-filter__option{padding:7px 9px;text-align:left}
-.is-signal .species-filter__chip,.is-signal .species-filter__option{font-weight:900}
-.is-signal .species-filter__chip.is-on,.is-signal .species-filter__option.is-on{background:#1b4332;color:#c8e858}
+.is-signal{margin:2px 0 4px}
+.is-signal .species-filter__chip,.is-signal .species-filter__option{border:1px solid #c5d6ca;border-radius:99px;background:#ffffff;color:#4a6357;font-weight:800;font-size:10.5px}
+.is-signal .species-filter__chip{padding:4px 11px}
+.is-signal .species-filter__option{border-radius:9px;padding:7px 10px}
+.is-signal .species-filter__chip.is-on,.is-signal .species-filter__option.is-on{background:#1b4332;border-color:#1b4332;color:#c8e858}
+.is-signal .species-filter__hint{font-size:9.5px;color:#7c9287}
 </style>
