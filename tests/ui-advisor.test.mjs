@@ -8,6 +8,12 @@ import {
   inferGrowthStage,
   sortedFruitsForZone,
 } from '../mobile/src/utils/orchardAdvisor.ts'
+import {
+  clampFabDrag,
+  computeTopRatio,
+  resolveFabFromSaved,
+  snapFabToEdge,
+} from '../mobile/src/utils/floatingSnap.ts'
 
 test('groupAlarms merges consecutive alarms of same species and task within gap window', () => {
   const alarms = [
@@ -120,4 +126,31 @@ test('orchardAdvisor adapts strategy across dormant, harvest+rain, and windy wea
   })
   assert.equal(harvestRepel?.recommendGentle, false)
   assert.ok(harvestRepel?.orchardNote?.includes('次生霉变'))
+})
+
+test('floatingSnap clamps drag inside safe bounds, snaps to nearer edge, and restores on resize', () => {
+  const bounds = { containerWidth: 412, containerHeight: 915, fabWidth: 62, fabHeight: 32, edgeGap: 8, topSafe: 68, bottomSafe: 72 }
+
+  // 1) 拖拽约束：不越出顶部天气/状态栏和底部导航安全区
+  assert.deepEqual(clampFabDrag(-50, 10, bounds), { left: 4, top: 68 })
+  assert.deepEqual(clampFabDrag(500, 999, bounds), { left: 346, top: 811 })
+
+  // 2) 松手自动吸边：偏左吸附左边缘，偏右吸附右边缘
+  const leftSnap = snapFabToEdge(120, 300, bounds)
+  assert.equal(leftSnap.side, 'left')
+  assert.equal(leftSnap.left, 8)
+  assert.equal(leftSnap.top, 300)
+
+  const rightSnap = snapFabToEdge(210, 420, bounds)
+  assert.equal(rightSnap.side, 'right')
+  assert.equal(rightSnap.left, 412 - 62 - 8)
+  assert.equal(rightSnap.top, 420)
+
+  // 3) 尺寸变化后按保存的侧边与相对高度比例恢复位置
+  const ratio = computeTopRatio(300, bounds)
+  const resized = { ...bounds, containerWidth: 390, containerHeight: 800 }
+  const restored = resolveFabFromSaved('left', ratio, resized)
+  assert.equal(restored.side, 'left')
+  assert.equal(restored.left, 8)
+  assert.ok(restored.top >= 68 && restored.top <= 800 - 32 - 72)
 })

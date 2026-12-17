@@ -194,11 +194,13 @@ export function createHost() {
 
   function nav(p: PageId) {
     if (p !== 'records') archiveTask.value = ''
-    // 离开首页即收起 AI 助手;进行中的流式回答按产品约定中断并标记"已停止"(消息保留)
+    // 离开首页或点按底栏重新回到首页时收起 AI 助手全屏/浮窗；切离首页时中断流式回答并保留历史消息
     if (p !== 'monitor') {
       assistantOpen.value = false
       assistantMax.value = false
       stopAssistant()
+    } else if (assistantMax.value) {
+      assistantMax.value = false
     }
     page.value = p
     uni.pageScrollTo({ scrollTop: 0, duration: 0 })

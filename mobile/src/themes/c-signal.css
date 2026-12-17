@@ -557,3 +557,83 @@
 :root[data-theme="signal"] .qh-progress__bar { border-radius: 99px; background: #1b4332; }
 :root[data-theme="signal"] .qh-devicecard { padding-top: 12px; }
 :root[data-theme="signal"] .qh-devicecard::before { display: none; }
+
+/* ---- AI 助手（悬浮吸边球 + 小窗 + 全屏问答现代生态换肤） ---- */
+:root[data-theme="signal"] .as-fab {
+  border: 1.5px solid #133124;
+  background: #1b4332;
+  color: #c8e858;
+  box-shadow: 0 6px 16px rgba(19, 49, 36, 0.24);
+}
+:root[data-theme="signal"] .as-fab.is-dragging {
+  box-shadow: 0 10px 24px rgba(19, 49, 36, 0.34);
+}
+:root[data-theme="signal"] .as-mini-btn {
+  border: 1px solid rgba(200, 232, 88, 0.6);
+  border-radius: 6px;
+  background: rgba(200, 232, 88, 0.14);
+  color: #c8e858;
+}
+:root[data-theme="signal"] .as-wbtn {
+  border: 1px solid #c9d8ce;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #133124;
+}
+:root[data-theme="signal"] .as-chat__guide {
+  border: 1px dashed #f3b5b7;
+  border-radius: 10px;
+}
+:root[data-theme="signal"] .as-chat__empty {
+  border: 1.5px dashed #c9d8ce;
+  border-radius: 12px;
+  background: #ffffff;
+}
+:root[data-theme="signal"] .as-chip {
+  border: 1px solid #c5d6ca;
+  border-radius: 99px;
+  background: #f6faf6;
+  color: #1b4332;
+  padding: 4px 10px;
+}
+:root[data-theme="signal"] .as-bubble {
+  border: 1px solid #d4e0d8;
+  border-radius: 12px;
+  box-shadow: 0 2px 6px rgba(19, 49, 36, 0.05);
+  padding: 8px 11px;
+}
+:root[data-theme="signal"] .as-msg--user .as-bubble {
+  border-color: #1b4332;
+  background: #1b4332;
+  color: #f3f7f4;
+  border-bottom-right-radius: 4px;
+}
+:root[data-theme="signal"] .as-msg--assistant .as-bubble {
+  border-bottom-left-radius: 4px;
+}
+:root[data-theme="signal"] .as-attach {
+  border: 1.5px solid #c5d6ca;
+  border-radius: 9px;
+  background: #ffffff;
+  color: #133124;
+  box-shadow: none;
+}
+:root[data-theme="signal"] .as-send {
+  border: none;
+  border-radius: 9px;
+  background: #1b4332;
+  color: #c8e858;
+  box-shadow: 0 2px 6px rgba(19, 49, 36, 0.14);
+}
+:root[data-theme="signal"] .as-advice {
+  border: none;
+  border-radius: 9px;
+  background: #1b4332;
+  color: #c8e858;
+  box-shadow: none;
+}
+:root[data-theme="signal"] .as-advice--ghost {
+  border: 1.5px solid #c5d6ca;
+  background: #f7faf7;
+  color: #133124;
+}

@@ -183,14 +183,16 @@ function updatePreference(key: 'confidence' | 'consecutive' | 'cooldown', value:
     <view class="page__content"><Analytics ref="analyticsRef" /></view>
   </view>
 
-  <!-- AI 助手整页态:— 缩回小窗;绝对定位覆盖(host.page 仍是 monitor,避免与布局页平分 flex 高度),底部给 dock 留位 -->
+  <!-- AI 助手整页态:紧贴顶部天气条下方覆盖全屏,提供「◂ 返回」直接退出与「小窗」缩回双操作 -->
   <view class="page page--assistant" :class="{ 'is-current': overlayPage === 'assistant' }">
     <view class="statusbar">
       <view class="qh-menubar">
-        <text class="qh-menubar__back" @click="host.assistantMax = false; host.assistantOpen = true">— 缩回</text>
+        <button class="qh-menubar__back as-back-btn" aria-label="退出 AI 助手返回" @click="host.assistantMax = false; host.assistantOpen = false">◂ 返回</button>
         <text class="qh-menubar__ttl">AI 助手</text>
         <text class="qh-menubar__item">青禾问答</text>
-        <view class="qh-menubar__right"></view>
+        <view class="qh-menubar__right">
+          <button class="as-mini-btn" aria-label="缩回小窗" @click="host.assistantMax = false; host.assistantOpen = true">小窗</button>
+        </view>
       </view>
     </view>
     <view class="page__content as-page"><AssistantChat /></view>
@@ -451,15 +453,38 @@ function updatePreference(key: 'confidence' | 'consecutive' | 'cooldown', value:
 </template>
 
 <style scoped>
-/* AI 助手整页态:绝对定位盖在布局页之上(否则与 is-current 的 monitor 页平分 .phone 的 flex 高度) */
+/* AI 助手整页态:紧贴顶部 TopWeatherClock(28px + safe-area) 下方铺满至底端,绝不被顶部天气栏遮住返回键 */
 .page--assistant {
   position: absolute;
-  top: 0;
+  top: calc(28px + env(safe-area-inset-top));
   left: 0;
   right: 0;
-  bottom: var(--tabbar-height);
-  z-index: 12;
+  bottom: 0;
+  z-index: 18;
   background: var(--dither-light);
+}
+.as-page {
+  padding-bottom: calc(12px + env(safe-area-inset-bottom));
+}
+.as-back-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 4px 0 0;
+  cursor: pointer;
+}
+.as-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 0 8px;
+  border: 1.5px solid currentColor;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--ink-900);
+  background: transparent;
+  cursor: pointer;
 }
 /* 告警详情「问 AI 怎么处理」:全宽次级按钮,accent 描边以示 AI 入口 */
 .as-ask-btn {
